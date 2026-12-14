@@ -10,6 +10,7 @@
 #include "dialog.h"
 #include "ui_dialog.h"
 #include "videoform.h"
+#include "../cli/clicontroller.h"
 #include "../groupcontroller/groupcontroller.h"
 #include "history.h"
 
@@ -128,6 +129,10 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
 
     connect(&qsc::IDeviceManage::getInstance(), &qsc::IDeviceManage::deviceConnected, this, &Dialog::onDeviceConnected);
     connect(&qsc::IDeviceManage::getInstance(), &qsc::IDeviceManage::deviceDisconnected, this, &Dialog::onDeviceDisconnected);
+
+    // 本地 CLI 服务：必须在 deviceConnected 之后创建，保证 Dialog 先拿到连接事件
+    m_cliController = new CliController(this, this);
+    m_cliController->start();
 }
 
 Dialog::~Dialog()
@@ -299,10 +304,15 @@ void Dialog::on_startServerBtn_clicked()
 {
     outLog("start server...", false);
 
+    qsc::IDeviceManage::getInstance().connectDevice(buildDeviceParams(ui->serialBox->currentText().trimmed()));
+}
+
+qsc::DeviceParams Dialog::buildDeviceParams(const QString &serial)
+{
     // this is ok that "original" toUshort is 0
     quint16 videoSize = ui->maxSizeBox->currentText().trimmed().toUShort();
     qsc::DeviceParams params;
-    params.serial = ui->serialBox->currentText().trimmed();
+    params.serial = serial;
     params.maxSize = videoSize;
     params.bitRate = getBitRate();
     // on devices with Android >= 10, the capture frame rate can be limited
@@ -326,7 +336,7 @@ void Dialog::on_startServerBtn_clicked()
     params.codecName = Config::getInstance().getCodecName();
     params.scid = QRandomGenerator::global()->bounded(1, 10000) & 0x7FFFFFFF;
 
-    qsc::IDeviceManage::getInstance().connectDevice(params);
+    return params;
 }
 
 void Dialog::on_stopServerBtn_clicked()

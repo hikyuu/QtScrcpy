@@ -3,6 +3,7 @@
 	"old-switchKey": "Key_QuoteLeft",
 	"switchKey": "RightButton",
 	"mouseMoveMap": {
+		"referenceSize": {"x": 3096, "y": 2064},
 		"startPos": {
 			"x": 0.700,
 			"y": 0.410

@@ -1,0 +1,47 @@
+---
+description: QtScrcpy 的构建与调试验证流程：编译/构建一律走 qtscrcpy-build skill，运行调试与状态验证一律走 qtscrcpy-cli skill
+alwaysApply: true
+enabled: true
+updatedAt: 2026-09-29T00:00:00.000Z
+provider:
+---
+
+# QtScrcpy 构建与调试验证
+
+本项目把「编译」和「调试验证」拆成两个专属 skill。**不要凭记忆手敲命令**：先加载对应 skill，再按其流程执行。
+
+## 1. 编译 / 构建 → 必用 `qtscrcpy-build`
+
+- 适用：编译、全量重建、切 Debug/Release、要 Release 产物、部署 Qt 运行时、命令行编译失败排查（`exit 127`、`LNK1104`、找不到 cmake/ninja/Qt）。
+- 唯一入口是脚本，别自己拼 `cmake -G Ninja ...`：
+
+  ```bash
+  scripts/build_win.bat <Debug|Release|...> [--fresh] [--deploy] [--run] [--build-dir <dir>] [--qt <dir>]
+  ```
+
+- 铁律：
+  - 产物在 `output/x64/<Config>/`，**不在 `build/`**。
+  - 运行时 cwd 必须是 `output/x64/<Config>/`（`main.cpp` 用相对路径找 adb / scrcpy-server / keymap / config）；用 `--run` 规避。
+  - 以**退出码**判定成败，而不是只看有没有报错文字：`0` 成功、`10` configure 失败、`11` 编译/链接失败、`13` `--fresh` 未清空构建目录。
+  - `output/` 里的 Qt / FFmpeg DLL 是部署出来的运行时，不要删。
+- 边界：改 `CMakeLists.txt` / 加源文件属源码改动，直接改源码；Linux/macOS 构建见 `ci/linux`、`ci/mac`；打发布包见 `ci/win/publish_for_win.bat`。
+
+## 2. 调试验证 → 必用 `qtscrcpy-cli`
+
+- 适用：查设备列表 / adb 与投屏状态、读主程序日志、启停投屏、无线连接设备、透传 adb。
+- 前置：主程序 `QtScrcpy.exe` 正在运行且与 CLI 同一登录用户；`qtscrcpy-cli.exe` 与主程序同目录（`output/x64/Debug/`），cwd 也必须是该目录。
+  因此「编译后要验证」的标准组合是：先 `scripts/build_win.bat Debug --run` 起主程序，再用 CLI 验证。
+- 顺序：`ping` → `devices` / `status --json` → 需要细节读 `log` → 需要动作发 `start` / `stop` / `connect` → 再用 `status --json` 复核。
+- 铁律：
+  - `ping` 报错就**停下**排查（通常是主程序没跑或不同用户），不要在管道不通时继续发命令。
+  - 判定投屏成功看 `stream.state == "streaming"` 且 `size` / `fps` 有值，不要只看退出码。
+  - 命令「没生效」时用 `log -n 200 --level warn` 拿主程序侧原因，不要反复重试。
+  - `log -f` 会常驻，必须由调用方终止，不要放进自动化流程。
+  - `start` 的未传参数沿用 UI / `config.ini` 的值，不等于 CLI 默认值；布尔项是三态（`--xxx` / `--no-xxx` / 都不写）。
+- 边界：主程序没跑、只想看设备连接 → 直接用 `QtScrcpy/QtScrcpyCore/src/third_party/adb/win/adb.exe devices -l`；改 CLI 行为或排查 IPC 实现 → 读 `QtScrcpy/cli/` 源码。
+
+## 3. 任务收尾的默认判据
+
+- 编译侧：脚本退出码 `0`，且 `output/x64/<Config>/QtScrcpy.exe` 时间戳是刚生成的。
+- 验证侧：`ping` 通过，且目标 serial 的 `status --json` 达到期望状态（通常是 `streaming=true`）；若确实无法完成（如没有设备连接），在结论里明确说明受限原因，不要含糊带过。
+- 只做了编译而没做验证时，要显式说明「尚未运行验证」，不要把「编译通过」表述成「功能正常」。

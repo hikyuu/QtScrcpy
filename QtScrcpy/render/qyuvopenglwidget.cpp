@@ -104,12 +104,10 @@ const QSize &QYUVOpenGLWidget::frameSize()
 void QYUVOpenGLWidget::updateTextures(quint8 *dataY, quint8 *dataU, quint8 *dataV, quint32 linesizeY, quint32 linesizeU, quint32 linesizeV)
 {
     if (m_textureInited) {
-//        elapsedTimer.restart();
         updateTexture(m_texture[0], 0, dataY, linesizeY);
         updateTexture(m_texture[1], 1, dataU, linesizeU);
         updateTexture(m_texture[2], 2, dataV, linesizeV);
         update();
-//        qDebug() << "updateTextures time:" << elapsedTimer.nsecsElapsed() / 1000 << "us";
     }
 }
 
@@ -167,6 +165,10 @@ void QYUVOpenGLWidget::paintGL()
     if (m_needUpdate) {
         deInitTextures();
         initTextures();
+        // PBO 的容量必须与当前帧尺寸一致，否则 updateTexture 里的 memcpy 会越界写堆。
+        // initPBOs() 只在 initializeGL 跑过一次，帧尺寸变化（含首帧到达）后必须重建。
+        deInitPBOs();
+        initPBOs();
         m_needUpdate = false;
     }
 
@@ -267,7 +269,8 @@ void QYUVOpenGLWidget::deInitTextures()
 
 void QYUVOpenGLWidget::updateTexture(GLuint texture, quint32 textureType, quint8 *pixels, quint32 stride)
 {
-    if (!pixels || !m_textureInited)
+    // m_needUpdate 期间说明帧尺寸已变但纹理/PBO 尚未按新尺寸重建，此时上传会越界访问
+    if (!pixels || !m_textureInited || m_needUpdate)
         return;
 
     QSize size = (textureType == 0) ? m_frameSize : m_frameSize / 2;

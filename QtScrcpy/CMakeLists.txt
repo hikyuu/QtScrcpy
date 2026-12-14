@@ -138,6 +138,20 @@ set(QC_GROUP_CONTROLLER
 )
 source_group(groupcontroller FILES ${QC_GROUP_CONTROLLER})
 
+# cli（内嵌在主程序里的本地 IPC 服务端）
+set(QC_CLI_SOURCES
+    cli/clidef.h
+    cli/clistate.h
+    cli/clistate.cpp
+    cli/logbus.h
+    cli/logbus.cpp
+    cli/cliserver.h
+    cli/cliserver.cpp
+    cli/clicontroller.h
+    cli/clicontroller.cpp
+)
+source_group(cli FILES ${QC_CLI_SOURCES})
+
 # util
 set(QC_UTIL_SOURCES
     util/config.h
@@ -213,6 +227,7 @@ set(QC_PROJECT_SOURCES
     ${QC_GROUP_CONTROLLER}
     ${QC_PLANTFORM_SOURCES}
     ${QC_AUDIO_SOURCES}
+    ${QC_CLI_SOURCES}
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
@@ -234,6 +249,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE util)
 target_include_directories(${PROJECT_NAME} PRIVATE uibase)
 target_include_directories(${PROJECT_NAME} PRIVATE ui)
 target_include_directories(${PROJECT_NAME} PRIVATE render)
+target_include_directories(${PROJECT_NAME} PRIVATE cli)
 
 # output dir
 # https://cmake.org/cmake/help/latest/prop_gbl/GENERATOR_IS_MULTI_CONFIG.html
@@ -245,6 +261,18 @@ message(STATUS "multi config:" QC_IS_MUTIL_CONFIG)
 # 2. multi config在不用表达式生成器时自动追加子目录说明 https://cmake.org/cmake/help/latest/prop_tgt/RUNTIME_OUTPUT_DIRECTORY.html
 # 3. 使用表达式生成器禁止multi config自动追加子目录解决方案 https://stackoverflow.com/questions/7747857/in-cmake-how-do-i-work-around-the-debug-and-release-directories-visual-studio-2
 set_target_properties(${PROJECT_NAME} PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+)
+
+#
+# qtscrcpy-cli：独立的命令行客户端（控制台子系统，通过本地 IPC 查询/控制主程序）
+#
+
+add_executable(qtscrcpy-cli cli/client/main.cpp)
+target_include_directories(qtscrcpy-cli PRIVATE cli)
+# QLocalSocket 属于 Qt Network 模块
+target_link_libraries(qtscrcpy-cli PRIVATE Qt${QT_VERSION_MAJOR}::Network)
+set_target_properties(qtscrcpy-cli PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
 )
 

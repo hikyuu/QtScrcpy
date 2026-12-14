@@ -1,6 +1,7 @@
 {
   "switchKey": "Key_Return",
   "mouseMoveMap": {
+    "referenceSize": {"x": 3096, "y": 2064},
     "startPos": {
       "x": 0.65,
       "y": 0.4

@@ -33,6 +33,7 @@ public:
     void showFPS(bool show);
     void switchFullScreen();
     void switchMaximumWindow();
+    quint32 fps() const;
 
     bool isHost();
 signals:
@@ -88,6 +89,7 @@ private:
     bool m_skin = true;
     QPoint m_fullScreenBeforePos;
     QString m_serial;
+    quint32 m_fps = 0;
 
     bool nativeEvent(const QByteArray &eventType, void *message, long *result);
 

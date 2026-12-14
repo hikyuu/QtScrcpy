@@ -1,6 +1,7 @@
 {
   "switchKey": "Key_QuoteLeft",
   "mouseMoveMap": {
+    "referenceSize": {"x": 3096, "y": 2064},
     "startPos": {
       "x": 0.51,
       "y": 0.25

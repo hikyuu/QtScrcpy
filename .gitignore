@@ -16,4 +16,6 @@ build-*
 userdata.ini
 Info_Mac.plist
 /ci/build_temp
-.idea
+.idea/
+.vscode/
+/ci/

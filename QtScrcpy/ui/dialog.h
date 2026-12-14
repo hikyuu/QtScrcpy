@@ -23,6 +23,7 @@ namespace Ui
 }
 
 class QYUVOpenGLWidget;
+class CliController;
 class Dialog : public QWidget
 {
     Q_OBJECT
@@ -34,6 +35,9 @@ public:
     void outLog(const QString &log, bool newLine = true);
     bool filterLog(const QString &log);
     void getIPbyIp();
+
+    // 按当前 UI / config.ini 的设置组装连接参数（serial 由参数指定）
+    qsc::DeviceParams buildDeviceParams(const QString &serial);
 
 private slots:
     void onDeviceConnected(bool success, const QString& serial, const QString& deviceName, const QSize& size);
@@ -94,6 +98,7 @@ private:
     QAction *m_quit;
     AudioOutput m_audioOutput;
     QTimer m_autoUpdatetimer;
+    CliController *m_cliController = nullptr;
 
 
 };

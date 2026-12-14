@@ -9,6 +9,8 @@
 #include "config.h"
 #include "dialog.h"
 #include "mousetap/mousetap.h"
+#include "cli/clidef.h"
+#include "cli/logbus.h"
 
 static Dialog *g_mainDlg = Q_NULLPTR;
 static QtMessageHandler g_oldMessageHandler = Q_NULLPTR;
@@ -78,6 +80,9 @@ int main(int argc, char *argv[])
     g_oldMessageHandler = qInstallMessageHandler(myMessageOutput);
     QApplication a(argc, argv);
 
+    // 日志落盘（需要在 QApplication 之后，applicationDirPath() 才可用）
+    const QString logFilePath = LogBus::instance().openLogFile();
+
     // windows下通过qmake VERSION变量或者rc设置版本号和应用名称后，这里可以直接拿到
     // mac下拿到的是CFBundleVersion的值
     qDebug() << a.applicationVersion();
@@ -116,6 +121,10 @@ int main(int argc, char *argv[])
 
     qInfo() << QObject::tr("If you need more professional screen projection control software, you can try the following software:");
     qInfo() << QString(QObject::tr("QuickMirror") + " <https://lrbnfell4p.feishu.cn/docx/QRMhd9nImorAGgxVLlmczxSdnYf>");
+    if (!logFilePath.isEmpty()) {
+        qInfo() << "log file:" << logFilePath;
+        qInfo() << "qtscrcpy-cli pipe:" << cli::pipeName();
+    }
 
     int ret = a.exec();
     delete g_mainDlg;
@@ -174,6 +183,8 @@ QtMsgType covertLogLevel(const QString &logLevel)
 
 void myMessageOutput(QtMsgType type, const QMessageLogContext &context, const QString &msg)
 {
+    LogBus::instance().append(cli::levelNameFromQtMsgType(static_cast<int>(type)), msg);
+
     if (g_oldMessageHandler) {
         g_oldMessageHandler(type, context, msg);
     }
