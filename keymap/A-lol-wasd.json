@@ -12,17 +12,18 @@
       "rightOffset": 0.04,
       "upOffset": 0.04,
       "downOffset": 0.04,
-      "leftKey": "Key_A",
-      "rightKey": "Key_D",
-      "upKey": "Key_W",
-      "downKey": "Key_S"
+      "leftKey": "Key_Left",
+      "rightKey": "Key_Right",
+      "upKey": "Key_Up",
+      "downKey": "Key_Down"
     },
     {
       "comment": "右键轮盘",
       "type": "KMT_MOBA_WHEEL",
-      "key": "RightButton",
+      "key": "Key_A",
       "mouseControlMode": "toggle",
-      "releaseKey": "BackButton",
+      "releaseKey": "Key_S",
+      "latchKey": "RightButton",
       "directionCombineDelay": 100,
       "skillCancelKey": "BackButton",
       "skillCancelPos": {"x": 0.885465, "y": 0.410995},
@@ -41,21 +42,21 @@
     {
       "comment": "技能2",
       "type": "KMT_MOBA_SKILL",
-      "key": "Key_E",
+      "key": "Key_W",
       "pos": {"x": 0.752326, "y": 0.782723},
       "speedRatio": 3.3
     },
     {
       "comment": "技能3",
       "type": "KMT_MOBA_SKILL",
-      "key": "Key_R",
+      "key": "Key_E",
       "pos": {"x": 0.807558, "y": 0.710297},
       "speedRatio": 3.3
     },
     {
       "comment": "技能4",
       "type": "KMT_MOBA_SKILL",
-      "key": "Key_T",
+      "key": "Key_R",
       "pos": {"x": 0.86686, "y": 0.653578},
       "speedRatio": 3.3
     },
@@ -174,7 +175,7 @@
     {
       "comment": "技能加点2",
       "type": "KMT_CLICK",
-      "key": "Key_E",
+      "key": "Key_W",
       "modifier": "Key_Alt",
       "pos": {
         "x": 0.75,
@@ -185,7 +186,7 @@
     {
       "comment": "技能加点3",
       "type": "KMT_CLICK",
-      "key": "Key_R",
+      "key": "Key_E",
       "modifier": "Key_Alt",
       "pos": {"x": 0.852571, "y": 0.562607},
       "switchMap": false

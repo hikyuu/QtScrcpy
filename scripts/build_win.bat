@@ -216,6 +216,10 @@ REM ------------------------------------------------------------------ run -----
 if "%RUN_APP%"=="1" (
     echo [build] 启动 %EXE%
     pushd "%ROOT%\output\x64\%CONFIG%"
+    REM 清除外部终端注入的 LANG，避免 Qt 按 en_US 加载英文翻译
+    set "LANG="
+    set "LC_ALL="
+    set "LC_MESSAGES="
     start "" "QtScrcpy.exe"
     popd
 )
