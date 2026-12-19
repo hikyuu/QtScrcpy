@@ -14,19 +14,12 @@ class IconHelper : public QObject
 private:
     explicit IconHelper(QObject *parent = 0);
     QFont iconFont;
-    static IconHelper *_instance;
 
 public:
     static IconHelper *Instance()
     {
-        static QMutex mutex;
-        if (!_instance) {
-            QMutexLocker locker(&mutex);
-            if (!_instance) {
-                _instance = new IconHelper;
-            }
-        }
-        return _instance;
+        static IconHelper instance;
+        return &instance;
     }
 
     void SetIcon(QLabel *lab, QChar c, int size = 10);

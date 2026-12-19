@@ -107,7 +107,10 @@ void ToolForm::on_fullScreenBtn_clicked()
         return;
     }
 
-    dynamic_cast<VideoForm*>(parent())->switchFullScreen();
+    VideoForm *videoForm = dynamic_cast<VideoForm*>(parent());
+    if (videoForm) {
+        videoForm->switchFullScreen();
+    }
 }
 
 void ToolForm::on_maxBtn_clicked()
@@ -117,7 +120,10 @@ void ToolForm::on_maxBtn_clicked()
         return;
     }
 
-    dynamic_cast<VideoForm *>(parent())->switchMaximumWindow();
+    VideoForm *videoForm = dynamic_cast<VideoForm *>(parent());
+    if (videoForm) {
+        videoForm->switchMaximumWindow();
+    }
 }
 
 void ToolForm::on_maskBtn_clicked()

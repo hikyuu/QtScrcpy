@@ -1,10 +1,10 @@
 #ifndef AUDIOOUTPUT_H
 #define AUDIOOUTPUT_H
 
+#include <QByteArray>
 #include <QThread>
 #include <QProcess>
 #include <QPointer>
-#include <QVector>
 
 class QAudioOutput;
 class QIODevice;
@@ -28,13 +28,13 @@ private:
 
 signals:
     void connectTo(int port);
+    void audioDataReady(const QByteArray &data);
 
 private:
     QAudioOutput* m_audioOutput = nullptr;
     QPointer<QIODevice> m_outputDevice;
     QThread m_workerThread;
     QProcess m_sndcpy;
-    QVector<char> m_buffer;
     bool m_running = false;
 };
 

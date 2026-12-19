@@ -24,6 +24,7 @@ public:
 
     void staysOnTop(bool top = true);
     void updateShowSize(const QSize &newSize);
+    void resizeTo1080p();
     void updateRender(int width, int height, uint8_t* dataY, uint8_t* dataU, uint8_t* dataV, int linesizeY, int linesizeU, int linesizeV);
     void setSerial(const QString& serial);
     QRect getGrabCursorRect();
@@ -87,6 +88,7 @@ private:
     QPoint m_dragPosition;
     float m_widthHeightRatio = 0.5f;
     bool m_skin = true;
+    bool m_force1080p = false; // MOBA 模式下窗口短边固定为 1080
     QPoint m_fullScreenBeforePos;
     QString m_serial;
     quint32 m_fps = 0;

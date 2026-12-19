@@ -1,6 +1,9 @@
 ﻿#include <QDebug>
 #include <QFile>
 #include <QFileDialog>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
 #include <QKeyEvent>
 #include <QRandomGenerator>
 #include <QTime>
@@ -265,6 +268,20 @@ QString Dialog::getGameScript(const QString &fileName)
     return ret;
 }
 
+bool Dialog::isMobaScript(const QString &script)
+{
+    if (script.trimmed().isEmpty()) {
+        return false;
+    }
+
+    QJsonParseError jsonError;
+    const QJsonDocument jsonDoc = QJsonDocument::fromJson(script.toUtf8(), &jsonError);
+    if (QJsonParseError::NoError != jsonError.error) {
+        return false;
+    }
+    return jsonDoc.object().value(QStringLiteral("moba")).toBool(false);
+}
+
 void Dialog::slotActivated(QSystemTrayIcon::ActivationReason reason)
 {
     switch (reason) {
@@ -458,14 +475,24 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
 {
     Q_UNUSED(deviceName);
     if (!success) {
+        // 已存在窗口时收到失败（例如服务端二次启动失败），按断开流程清理
+        if (m_videoForms.contains(serial)) {
+            onDeviceDisconnected(serial);
+        }
         return;
     }
 
     auto videoForm = new VideoForm(ui->framelessCheck->isChecked(), Config::getInstance().getSkin());
     videoForm->setSerial(serial);
 
-    qsc::IDeviceManage::getInstance().getDevice(serial)->setUserData(static_cast<void*>(videoForm));
-    qsc::IDeviceManage::getInstance().getDevice(serial)->registerDeviceObserver(videoForm);
+    auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
+    if (!device) {
+        delete videoForm;
+        return;
+    }
+    device->setUserData(static_cast<void*>(videoForm));
+    device->registerDeviceObserver(videoForm);
+    m_videoForms.insert(serial, videoForm);
 
     videoForm->showFPS(ui->fpsCheck->isChecked());
     if (ui->alwaysTopCheck->isChecked()) {
@@ -483,11 +510,17 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
     videoForm->setWindowTitle(name + "-" + serial);
     videoForm->updateShowSize(size);
 
+    const bool isMoba = isMobaScript(getGameScript(ui->gameBox->currentText()));
+    if (isMoba) {
+        // 先应用/选择 MOBA 脚本再连接：窗口按短边 1080 打开
+        videoForm->resizeTo1080p();
+    }
+
     bool deviceVer = size.height() > size.width();
     QRect rc = Config::getInstance().getRect(serial);
     bool rcVer = rc.height() > rc.width();
     // same width/height rate
-    if (rc.isValid() && (deviceVer == rcVer)) {
+    if (!isMoba && rc.isValid() && (deviceVer == rcVer)) {
         // mark: resize is for fix setGeometry magneticwidget bug
         videoForm->resize(rc.size());
         videoForm->setGeometry(rc);
@@ -505,13 +538,22 @@ void Dialog::onDeviceDisconnected(QString serial)
 {
     GroupController::instance().removeDevice(serial);
     auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
-    if (!device) {
-        return;
+    QPointer<VideoForm> vf;
+    if (m_videoForms.contains(serial)) {
+        vf = m_videoForms.take(serial);
     }
-    auto data = device->getUserData();
-    if (data) {
-        VideoForm* vf = static_cast<VideoForm*>(data);
-        qsc::IDeviceManage::getInstance().getDevice(serial)->deRegisterDeviceObserver(vf);
+    if (!vf && device) {
+        vf = static_cast<VideoForm *>(device->getUserData());
+    }
+    if (device) {
+        if (vf) {
+            device->deRegisterDeviceObserver(vf);
+        }
+        if (device->getUserData() == static_cast<void *>(vf.data())) {
+            device->setUserData(Q_NULLPTR);
+        }
+    }
+    if (vf) {
         vf->close();
         vf->deleteLater();
     }
@@ -583,13 +625,27 @@ void Dialog::on_refreshGameScriptBtn_clicked()
 
 void Dialog::on_applyScriptBtn_clicked()
 {
-    auto curSerial = ui->serialBox->currentText().trimmed();
+    const QString curSerial = ui->serialBox->currentText().trimmed();
     auto device = qsc::IDeviceManage::getInstance().getDevice(curSerial);
+    const QString script = getGameScript(ui->gameBox->currentText());
+    const bool isMoba = isMobaScript(script);
+
     if (!device) {
+        // 尚未连接：连接时 onDeviceConnected 会按当前脚本设置窗口短边 1080
         return;
     }
 
-    device->updateScript(getGameScript(ui->gameBox->currentText()));
+    device->updateScript(script);
+    if (!isMoba) {
+        return;
+    }
+
+    // MOBA 模式：已打开的视频窗口改为短边 1080（保持设备宽高比）
+    if (m_videoForms.contains(curSerial) && m_videoForms.value(curSerial)) {
+        VideoForm *vf = m_videoForms.value(curSerial);
+        vf->resizeTo1080p();
+        Config::getInstance().setRect(curSerial, vf->geometry());
+    }
 }
 
 void Dialog::on_recordScreenCheck_clicked(bool checked)

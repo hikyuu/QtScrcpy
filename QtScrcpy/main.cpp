@@ -4,6 +4,7 @@
 #include <QSurfaceFormat>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QThread>
 #include <QTranslator>
 
 #include "config.h"
@@ -127,7 +128,10 @@ int main(int argc, char *argv[])
     }
 
     int ret = a.exec();
-    delete g_mainDlg;
+    // 先置空再销毁，避免析构过程中日志回调再次访问正在析构/已释放的窗口
+    Dialog *dlg = g_mainDlg;
+    g_mainDlg = Q_NULLPTR;
+    delete dlg;
 
 #if defined(Q_OS_WIN32) || defined(Q_OS_OSX)
     MouseTap::getInstance()->quitMouseEventTap();
@@ -200,7 +204,10 @@ void myMessageOutput(QtMsgType type, const QMessageLogContext &context, const QS
     }
 
     if (fLogLevel <= fLogLevel2) {
-        if (g_mainDlg && g_mainDlg->isVisible() && !g_mainDlg->filterLog(msg)) {
+        // 仅在 GUI 线程访问窗口对象；工作线程日志只进入 LogBus 与旧处理器
+        QCoreApplication *app = QCoreApplication::instance();
+        const bool isGuiThread = app && QThread::currentThread() == app->thread();
+        if (isGuiThread && g_mainDlg && g_mainDlg->isVisible() && !g_mainDlg->filterLog(msg)) {
             g_mainDlg->outLog(msg);
         }
     }

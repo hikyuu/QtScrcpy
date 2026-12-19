@@ -22,6 +22,11 @@
 #include "videoform.h"
 #include "../cli/clistate.h"
 
+namespace
+{
+    const int kWindowShortSide1080p = 1080;
+}
+
 VideoForm::VideoForm(bool framelessWindow, bool skin, QWidget *parent) : QWidget(parent), ui(new Ui::videoForm), m_skin(skin)
 {
     ui->setupUi(this);
@@ -45,6 +50,13 @@ VideoForm::VideoForm(bool framelessWindow, bool skin, QWidget *parent) : QWidget
 
 VideoForm::~VideoForm()
 {
+    auto device = qsc::IDeviceManage::getInstance().getDevice(m_serial);
+    if (device) {
+        device->deRegisterDeviceObserver(this);
+        if (device->getUserData() == static_cast<void *>(this)) {
+            device->setUserData(Q_NULLPTR);
+        }
+    }
     delete ui;
 }
 
@@ -482,17 +494,28 @@ void VideoForm::updateShowSize(const QSize &newSize)
 
         bool vertical = m_widthHeightRatio < 1.0f ? true : false;
         QSize showSize = newSize;
-        QRect screenRect = getScreenRect();
-        if (screenRect.isEmpty()) {
-            qWarning() << "getScreenRect is empty";
-            return;
-        }
-        if (vertical) {
-            showSize.setHeight(qMin(newSize.height(), screenRect.height() - 200));
-            showSize.setWidth(showSize.height() * m_widthHeightRatio);
+        if (m_force1080p) {
+            // 保持设备宽高比，短边固定 1080
+            if (vertical) {
+                showSize.setWidth(kWindowShortSide1080p);
+                showSize.setHeight(qRound(kWindowShortSide1080p / m_widthHeightRatio));
+            } else {
+                showSize.setHeight(kWindowShortSide1080p);
+                showSize.setWidth(qRound(kWindowShortSide1080p * m_widthHeightRatio));
+            }
         } else {
-            showSize.setWidth(qMin(newSize.width(), screenRect.width() / 2));
-            showSize.setHeight(showSize.width() / m_widthHeightRatio);
+            QRect screenRect = getScreenRect();
+            if (screenRect.isEmpty()) {
+                qWarning() << "getScreenRect is empty";
+                return;
+            }
+            if (vertical) {
+                showSize.setHeight(qMin(newSize.height(), screenRect.height() - 200));
+                showSize.setWidth(showSize.height() * m_widthHeightRatio);
+            } else {
+                showSize.setWidth(qMin(newSize.width(), screenRect.width() / 2));
+                showSize.setHeight(showSize.width() / m_widthHeightRatio);
+            }
         }
 
         if (isFullScreen() && qsc::IDeviceManage::getInstance().getDevice(m_serial)) {
@@ -510,12 +533,62 @@ void VideoForm::updateShowSize(const QSize &newSize)
         }
 
         if (showSize != size()) {
+            if (m_force1080p) {
+                setMinimumSize(0, 0);
+                setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+            }
             resize(showSize);
             if (m_skin) {
                 updateStyleSheet(vertical);
             }
             moveCenter();
         }
+    }
+}
+
+void VideoForm::resizeTo1080p()
+{
+    m_force1080p = true;
+    if (m_frameSize.width() <= 0 || m_frameSize.height() <= 0) {
+        return;
+    }
+
+    m_widthHeightRatio = 1.0f * m_frameSize.width() / m_frameSize.height();
+    ui->keepRatioWidget->setWidthHeightRatio(m_widthHeightRatio);
+
+    const bool vertical = m_widthHeightRatio < 1.0f;
+    QSize showSize;
+    if (vertical) {
+        showSize.setWidth(kWindowShortSide1080p);
+        showSize.setHeight(qRound(kWindowShortSide1080p / m_widthHeightRatio));
+    } else {
+        showSize.setHeight(kWindowShortSide1080p);
+        showSize.setWidth(qRound(kWindowShortSide1080p * m_widthHeightRatio));
+    }
+
+    if (isFullScreen() && qsc::IDeviceManage::getInstance().getDevice(m_serial)) {
+        switchFullScreen();
+    }
+
+    if (isMaximized()) {
+        showNormal();
+    }
+
+    if (m_skin) {
+        QMargins m = getMargins(vertical);
+        showSize.setWidth(showSize.width() + m.left() + m.right());
+        showSize.setHeight(showSize.height() + m.top() + m.bottom());
+    }
+
+    if (showSize != size()) {
+        // 清掉 showEvent/resizeEvent 遗留的宽高限制，避免 resize 被夹住
+        setMinimumSize(0, 0);
+        setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+        resize(showSize);
+        if (m_skin) {
+            updateStyleSheet(vertical);
+        }
+        moveCenter();
     }
 }
 

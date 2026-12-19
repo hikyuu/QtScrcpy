@@ -1,4 +1,5 @@
 {
+  "moba": true,
   "switchKey": "Key_QuoteLeft",
   "keyMapNodes": [
     {
@@ -20,10 +21,9 @@
     {
       "comment": "右键轮盘",
       "type": "KMT_MOBA_WHEEL",
-      "key": "Key_A",
+      "key": "RightButton",
       "mouseControlMode": "toggle",
       "releaseKey": "Key_S",
-      "latchKey": "RightButton",
       "directionCombineDelay": 100,
       "skillCancelKey": "BackButton",
       "skillCancelPos": {"x": 0.885465, "y": 0.410995},

@@ -46,8 +46,8 @@ private:
     // 着色器程序：编译链接着色器
     QOpenGLShaderProgram m_shaderProgram;
     // ... 现有变量
-    GLuint m_pbo[3][2];      // 双PBO缓冲，每个YUV分量两个PBO
-    int m_pboIndex[3];       // 当前各分量PBO索引
+    GLuint m_pbo[3][2] = {{0}};      // 双PBO缓冲，每个YUV分量两个PBO
+    int m_pboIndex[3] = {0};         // 当前各分量PBO索引
 
     // YUV纹理，用于生成纹理贴图
     GLuint m_texture[3] = { 0 };

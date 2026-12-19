@@ -3,6 +3,7 @@
 
 #include <QWidget>
 #include <QPointer>
+#include <QHash>
 #include <QMessageBox>
 #include <QMenu>
 #include <QSystemTrayIcon>
@@ -24,6 +25,7 @@ namespace Ui
 
 class QYUVOpenGLWidget;
 class CliController;
+class VideoForm;
 class Dialog : public QWidget
 {
     Q_OBJECT
@@ -38,6 +40,8 @@ public:
 
     // 按当前 UI / config.ini 的设置组装连接参数（serial 由参数指定）
     qsc::DeviceParams buildDeviceParams(const QString &serial);
+    // 是否为 MOBA 模式脚本（脚本顶层 "moba": true）
+    static bool isMobaScript(const QString &script);
 
 private slots:
     void onDeviceConnected(bool success, const QString& serial, const QString& deviceName, const QSize& size);
@@ -99,6 +103,7 @@ private:
     AudioOutput m_audioOutput;
     QTimer m_autoUpdatetimer;
     CliController *m_cliController = nullptr;
+    QHash<QString, QPointer<VideoForm>> m_videoForms;
 
 
 };

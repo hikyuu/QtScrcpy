@@ -137,7 +137,7 @@ void QYUVOpenGLWidget::initPBOs()
 
     for (int i = 0; i < 3; ++i) {
         QSize size = (i == 0) ? m_frameSize : m_frameSize / 2;
-        int bufferSize = size.width() * size.height() * (i == 0 ? 1 : 1); // YUV都是单通道
+        int bufferSize = qMax(0, size.width() * size.height()); // YUV都是单通道
 
         for (int j = 0; j < 2; j++) {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, m_pbo[i][j]);

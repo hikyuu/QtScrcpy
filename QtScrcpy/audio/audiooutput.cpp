@@ -15,6 +15,12 @@ AudioOutput::AudioOutput(QObject *parent)
     connect(&m_sndcpy, &QProcess::readyReadStandardError, this, [this]() {
         qInfo() << QString("AudioOutput::") << QString(m_sndcpy.readAllStandardError());
     });
+    // worker 线程只读 socket 并投递数据，QAudioOutput 设备只在主线程写入
+    connect(this, &AudioOutput::audioDataReady, this, [this](const QByteArray &data) {
+        if (m_outputDevice) {
+            m_outputDevice->write(data);
+        }
+    });
 }
 
 AudioOutput::~AudioOutput()
@@ -48,11 +54,7 @@ bool AudioOutput::start(const QString& serial, int port)
 
 void AudioOutput::stop()
 {
-    if (!m_running) {
-        return;
-    }
     m_running = false;
-
     stopRecvData();
     stopAudioOutput();
 }
@@ -134,6 +136,7 @@ void AudioOutput::stopAudioOutput()
     m_audioOutput->stop();
     delete m_audioOutput;
     m_audioOutput = nullptr;
+    m_outputDevice = nullptr;
 }
 
 void AudioOutput::startRecvData(int port)
@@ -155,18 +158,10 @@ void AudioOutput::startRecvData(int port)
         qInfo("AudioOutput::audio m_socket connect success");
     });
     connect(audioSocket, &QIODevice::readyRead, audioSocket, [this, audioSocket]() {
-        qint64 recv = audioSocket->bytesAvailable();
-        //qDebug() << "AudioOutput::recv data:" << recv;
-
-        if (!m_outputDevice) {
-            return;
+        const QByteArray data = audioSocket->readAll();
+        if (!data.isEmpty()) {
+            emit audioDataReady(data);
         }
-        if (m_buffer.capacity() < recv) {
-            m_buffer.reserve(recv);
-        }
-
-        qint64 count = audioSocket->read(m_buffer.data(), audioSocket->bytesAvailable());
-        m_outputDevice->write(m_buffer.data(), count);
     });
     connect(audioSocket, &QTcpSocket::stateChanged, audioSocket, [](QAbstractSocket::SocketState state) {
         qInfo() << "AudioOutput::audio m_socket state changed:" << state;
