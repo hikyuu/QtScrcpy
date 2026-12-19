@@ -1,3 +1,6 @@
 [submodule "QtScrcpy/QtScrcpyCore"]
 	path = QtScrcpy/QtScrcpyCore
 	url = git@github.com:hikyuu/QtScrcpyCore.git
+[submodule "android-mouse-cursor"]
+	path = android-mouse-cursor
+	url = D:/workspace/android-mouse-cursor
