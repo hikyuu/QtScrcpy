@@ -8,6 +8,19 @@ The specific writing format of the button mapping file will be introduced below,
 
 ### General Instructions
 
+- `packages`（可选）: Android 应用包名数组（也兼容单个字符串），用于 QtScrcpy 按手机前台应用自动切换脚本。
+  包名可通过 `adb shell dumpsys activity activities` 或 `adb shell pm list packages` 查询，
+  然后在脚本顶层加入 `"packages": ["com.tencent.tmgp.sgame"]`。
+  同一包名匹配多个脚本时，若当前脚本仍在候选列表中则优先保持当前脚本，否则按文件名顺序选取第一个。
+  该字段只影响脚本选择，不参与键位解析；旧版脚本不加该字段仍然正常加载。
+- `cursor`（可选）: 自定义映射（custom）模式下的手机端悬浮指针样式，目前支持 `"lol"`（英雄联盟端游金色指针）。
+  缺省时保持原有 `accurate` 准星图案。仅在启用自定义映射时生效，普通模式仍显示默认箭头。
+  使用 `"lol"` 时，无 `mouseMoveMap` 的脚本（如 MOBA）指针跟随鼠标位置显示，普通攻击
+  （`KMT_MOBA_ATTACK` 键按住或方位键拖动）期间切换为红剑普攻指针，松开恢复金色指针。
+- 自动切换脚本启用后，QtScrcpy 会在匹配到前台应用时加载对应脚本并自动进入自定义映射，
+  离开已映射应用时自动关闭自定义映射（保留已加载脚本，回到同一应用时可直接重新启用）。
+  该功能需要安装支持前台包名订阅的 `android-mouse-cursor` APK 并授予“使用情况访问”权限。
+
 -The coordinate positions in the key map are all expressed by relative positions, and the width and height of the screen are expressed by 1, for example, the pixels of the screen are 1920x1080, then the coordinates (0.5,0.5) indicate
 Taking the upper left corner of the screen as the origin, the position of the pixel coordinates (1920,1080)*(0.5,0.5)=(960,540).
     

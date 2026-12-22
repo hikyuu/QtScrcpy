@@ -82,9 +82,15 @@ private:
     bool checkAdbRun();
     void initUI();
     void updateBootConfig(bool toView = true);
+    void reloadGameScriptList(bool preserveSelection);
+    void syncGameScriptUi(const QString &serial, const QString &scriptFile);
+    void applyScriptWindowUi(const QString &serial, const QString &script);
     void execAdbCmd();
     void delayMs(int ms);
     QString getGameScript(const QString &fileName);
+    QStringList findScriptsForPackage(const QString &packageName) const;
+    void onForegroundPackageChanged(const QString &serial, const QString &packageName);
+    void applyAutoScript(const QString &serial, const QString &packageName);
     void slotActivated(QSystemTrayIcon::ActivationReason reason);
     int findDeviceFromeSerialBox(bool wifi);
     quint32 getBitRate();
@@ -104,7 +110,14 @@ private:
     QTimer m_autoUpdatetimer;
     CliController *m_cliController = nullptr;
     QHash<QString, QPointer<VideoForm>> m_videoForms;
-
+    struct AutoScriptState
+    {
+        QString foregroundPackage;
+        QString scriptFile;
+        bool autoEnabledGameMap = false;
+        quint64 foregroundGeneration = 0;
+    };
+    QHash<QString, AutoScriptState> m_autoScriptStates;
 
 };
 

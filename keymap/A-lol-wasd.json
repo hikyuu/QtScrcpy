@@ -1,5 +1,7 @@
 {
   "moba": true,
+  "cursor": "lol",
+  "packages": ["com.tencent.lolm", "com.riotgames.league.wildrift"],
   "switchKey": "Key_QuoteLeft",
   "keyMapNodes": [
     {
@@ -23,6 +25,7 @@
       "type": "KMT_MOBA_WHEEL",
       "key": "RightButton",
       "mouseControlMode": "toggle",
+      "latchKey": "Key_A",
       "releaseKey": "Key_S",
       "directionCombineDelay": 100,
       "skillCancelKey": "BackButton",
