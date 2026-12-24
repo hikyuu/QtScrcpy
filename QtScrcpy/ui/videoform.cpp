@@ -15,17 +15,13 @@
 
 #include "config.h"
 #include "iconhelper.h"
+#include "maskwidget.h"
 #include "mousetap/mousetap.h"
 #include "qyuvopenglwidget.h"
 #include "toolform.h"
 #include "ui_videoform.h"
 #include "videoform.h"
-#include "../cli/clistate.h"
-
-namespace
-{
-    const int kWindowShortSide1080p = 1080;
-}
+#include "../cli/deviceruntime.h"
 
 VideoForm::VideoForm(bool framelessWindow, bool skin, QWidget *parent) : QWidget(parent), ui(new Ui::videoForm), m_skin(skin)
 {
@@ -44,12 +40,18 @@ VideoForm::VideoForm(bool framelessWindow, bool skin, QWidget *parent) : QWidget
     QThread *guiThread = QThread::currentThread();
     guiThread->setPriority(QThread::TimeCriticalPriority);
     setAttribute(Qt::WA_NativeWindow);                 // 确保窗口句柄有效
+    m_rawInputBuffer.resize(static_cast<int>(sizeof(RAWINPUT)));
     registerRawInput(reinterpret_cast<HWND>(winId())); // 注册
 #endif
 }
 
 VideoForm::~VideoForm()
 {
+    if (m_maskWidget) {
+        m_maskWidget->hide();
+        delete m_maskWidget.data();
+        m_maskWidget = nullptr;
+    }
     auto device = qsc::IDeviceManage::getInstance().getDevice(m_serial);
     if (device) {
         device->deRegisterDeviceObserver(this);
@@ -105,24 +107,42 @@ bool VideoForm::nativeEvent(const QByteArray &eventType, void *message, long *re
     }
     MSG *msg = static_cast<MSG *>(message);
     if (msg->message == WM_INPUT) {
-        UINT dwSize = 0;
-        // 获取数据大小
-        GetRawInputData(reinterpret_cast<HRAWINPUT>(msg->lParam), RID_INPUT, nullptr, &dwSize, sizeof(RAWINPUTHEADER));
-        if (dwSize == 0)
+        // 非“游戏视角鼠标移动映射”场景不需要原始鼠标输入：
+        // 直接交回默认窗口过程完成 WM_INPUT 清理，跳过 GetRawInputData 与缓冲分配
+        if (!device->needsRawMouseInput()) {
             return false;
+        }
 
-        QByteArray buffer(dwSize, 0);
-        // 读取原始数据
-        if (GetRawInputData(reinterpret_cast<HRAWINPUT>(msg->lParam), RID_INPUT, buffer.data(), &dwSize, sizeof(RAWINPUTHEADER)) == dwSize) {
-            RAWINPUT *raw = reinterpret_cast<RAWINPUT *>(buffer.data());
-            if (raw->header.dwType == RIM_TYPEMOUSE) {
-                // 解析鼠标数据
-                const int dx = raw->data.mouse.lLastX; // X 方向相对位移
-                const int dy = raw->data.mouse.lLastY; // Y 方向相对位移
-                const DWORD buttons = raw->data.mouse.ulButtons;
-                // 处理按钮状态（如 RI_MOUSE_LEFT_BUTTON_DOWN）
-                emit device->rawMouseEvent(dx, dy, buttons);
+        const HRAWINPUT hRawInput = reinterpret_cast<HRAWINPUT>(msg->lParam);
+        qsc::IDevice *devicePtr = device.data();
+        auto handleRawInput = [devicePtr](const RAWINPUT *raw) {
+            if (raw->header.dwType != RIM_TYPEMOUSE) {
+                return;
             }
+            // 解析鼠标数据
+            const int dx = raw->data.mouse.lLastX; // X 方向相对位移
+            const int dy = raw->data.mouse.lLastY; // Y 方向相对位移
+            const DWORD buttons = raw->data.mouse.ulButtons;
+            // 处理按钮状态（如 RI_MOUSE_LEFT_BUTTON_DOWN）
+            emit devicePtr->rawMouseEvent(dx, dy, buttons);
+        };
+
+        // 快路径：复用成员缓冲区，正常鼠标输入只调用一次 GetRawInputData
+        UINT dwSize = static_cast<UINT>(m_rawInputBuffer.size());
+        const UINT ret = GetRawInputData(hRawInput, RID_INPUT, m_rawInputBuffer.data(), &dwSize, sizeof(RAWINPUTHEADER));
+        if (ret == dwSize && dwSize >= sizeof(RAWINPUTHEADER) && dwSize <= static_cast<UINT>(m_rawInputBuffer.size())) {
+            handleRawInput(reinterpret_cast<const RAWINPUT *>(m_rawInputBuffer.constData()));
+            return true; // 已处理消息
+        }
+
+        // 回退保护：返回大小超过固定缓冲区（异常/HID 等）时查询所需大小并临时读取
+        UINT requiredSize = 0;
+        if (GetRawInputData(hRawInput, RID_INPUT, nullptr, &requiredSize, sizeof(RAWINPUTHEADER)) != 0 || requiredSize == 0) {
+            return false;
+        }
+        QByteArray fallbackBuffer(static_cast<int>(requiredSize), 0);
+        if (GetRawInputData(hRawInput, RID_INPUT, fallbackBuffer.data(), &requiredSize, sizeof(RAWINPUTHEADER)) == requiredSize) {
+            handleRawInput(reinterpret_cast<const RAWINPUT *>(fallbackBuffer.data()));
         }
         return true; // 已处理消息
     }
@@ -215,7 +235,7 @@ void VideoForm::showFPS(bool show)
     m_fpsLabel->setVisible(show);
 }
 
-void VideoForm::updateRender(int width, int height, uint8_t *dataY, uint8_t *dataU, uint8_t *dataV, int linesizeY, int linesizeU, int linesizeV)
+void VideoForm::updateRender(const qsc::VideoFrame &frame)
 {
     if (m_videoWidget->isHidden()) {
         if (m_loadingWidget) {
@@ -224,14 +244,59 @@ void VideoForm::updateRender(int width, int height, uint8_t *dataY, uint8_t *dat
         m_videoWidget->show();
     }
 
-    updateShowSize(QSize(width, height));
-    m_videoWidget->setFrameSize(QSize(width, height));
-    m_videoWidget->updateTextures(dataY, dataU, dataV, linesizeY, linesizeU, linesizeV);
+    updateShowSize(QSize(frame.width, frame.height));
+    m_videoWidget->setFrameSize(QSize(frame.width, frame.height));
+    m_videoWidget->updateTextures(frame.dataY, frame.dataU, frame.dataV, frame.linesizeY, frame.linesizeU, frame.linesizeV, frame.owner);
 }
 
 void VideoForm::setSerial(const QString &serial)
 {
     m_serial = serial;
+    auto device = qsc::IDeviceManage::getInstance().getDevice(m_serial);
+    if (device) {
+        connect(device.data(), &qsc::IDevice::keyMapChanged, this, &VideoForm::invalidateMask, Qt::UniqueConnection);
+        // 设备销毁时转换器/keymap 随之失效，兜底丢弃遮罩层
+        connect(device.data(), &QObject::destroyed, this, &VideoForm::invalidateMask, Qt::UniqueConnection);
+    }
+}
+
+void VideoForm::invalidateMask()
+{
+    if (!m_maskWidget) {
+        return;
+    }
+    m_maskWidget->hide();
+    m_maskWidget->deleteLater();
+    m_maskWidget = nullptr;
+}
+
+void VideoForm::toggleMask()
+{
+    auto device = qsc::IDeviceManage::getInstance().getDevice(m_serial);
+    if (!device) {
+        return;
+    }
+    // setSerial 时设备可能尚未注册，这里再兜底建立一次唯一连接
+    connect(device.data(), &qsc::IDevice::keyMapChanged, this, &VideoForm::invalidateMask, Qt::UniqueConnection);
+    connect(device.data(), &QObject::destroyed, this, &VideoForm::invalidateMask, Qt::UniqueConnection);
+
+    const KeyMap *keyMap = device->keyMap();
+    if (!keyMap) {
+        // 当前不是带键位脚本的转换器（普通模式），保持旧行为：不创建/不切换遮罩
+        return;
+    }
+    if (!m_maskWidget) {
+        m_maskWidget = new MaskWidget(this, keyMap);
+    } else {
+        m_maskWidget->setKeyMap(keyMap);
+    }
+    m_maskWidget->setGeometry(rect());
+    if (m_maskWidget->isVisible()) {
+        m_maskWidget->hide();
+    } else {
+        m_maskWidget->show();
+        m_maskWidget->updateMask();
+    }
 }
 
 void VideoForm::showToolForm(bool show)
@@ -486,84 +551,26 @@ QMargins VideoForm::getMargins(bool vertical)
 
 void VideoForm::updateShowSize(const QSize &newSize)
 {
-    if (m_frameSize != newSize) {
-        m_frameSize = newSize;
-
-        m_widthHeightRatio = 1.0f * newSize.width() / newSize.height();
-        ui->keepRatioWidget->setWidthHeightRatio(m_widthHeightRatio);
-
-        bool vertical = m_widthHeightRatio < 1.0f ? true : false;
-        QSize showSize = newSize;
-        if (m_force1080p) {
-            // 保持设备宽高比，短边固定 1080
-            if (vertical) {
-                showSize.setWidth(kWindowShortSide1080p);
-                showSize.setHeight(qRound(kWindowShortSide1080p / m_widthHeightRatio));
-            } else {
-                showSize.setHeight(kWindowShortSide1080p);
-                showSize.setWidth(qRound(kWindowShortSide1080p * m_widthHeightRatio));
-            }
-        } else {
-            QRect screenRect = getScreenRect();
-            if (screenRect.isEmpty()) {
-                qWarning() << "getScreenRect is empty";
-                return;
-            }
-            if (vertical) {
-                showSize.setHeight(qMin(newSize.height(), screenRect.height() - 200));
-                showSize.setWidth(showSize.height() * m_widthHeightRatio);
-            } else {
-                showSize.setWidth(qMin(newSize.width(), screenRect.width() / 2));
-                showSize.setHeight(showSize.width() / m_widthHeightRatio);
-            }
-        }
-
-        if (isFullScreen() && qsc::IDeviceManage::getInstance().getDevice(m_serial)) {
-            switchFullScreen();
-        }
-
-        if (isMaximized()) {
-            showNormal();
-        }
-
-        if (m_skin) {
-            QMargins m = getMargins(vertical);
-            showSize.setWidth(showSize.width() + m.left() + m.right());
-            showSize.setHeight(showSize.height() + m.top() + m.bottom());
-        }
-
-        if (showSize != size()) {
-            if (m_force1080p) {
-                setMinimumSize(0, 0);
-                setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
-            }
-            resize(showSize);
-            if (m_skin) {
-                updateStyleSheet(vertical);
-            }
-            moveCenter();
-        }
-    }
-}
-
-void VideoForm::resizeTo1080p()
-{
-    m_force1080p = true;
-    if (m_frameSize.width() <= 0 || m_frameSize.height() <= 0) {
+    if (m_frameSize == newSize) {
         return;
     }
-
-    m_widthHeightRatio = 1.0f * m_frameSize.width() / m_frameSize.height();
+    if (newSize.width() <= 0 || newSize.height() <= 0) {
+        return;
+    }
+    m_frameSize = newSize;
+    m_widthHeightRatio = 1.0f * newSize.width() / newSize.height();
     ui->keepRatioWidget->setWidthHeightRatio(m_widthHeightRatio);
 
     const bool vertical = m_widthHeightRatio < 1.0f;
-    QSize showSize;
-    if (vertical) {
-        showSize.setWidth(kWindowShortSide1080p);
-        showSize.setHeight(qRound(kWindowShortSide1080p / m_widthHeightRatio));
-    } else {
-        showSize.setHeight(kWindowShortSide1080p);
-        showSize.setWidth(qRound(kWindowShortSide1080p * m_widthHeightRatio));
+    applyDisplaySize(vertical, m_windowMode == WindowMode::ShortSide1080);
+}
+
+void VideoForm::applyDisplaySize(bool vertical, bool clearSizeConstraints)
+{
+    QSize showSize = WindowGeometry::displaySize(m_frameSize, m_windowMode, getScreenRect().size());
+    if (showSize.isEmpty()) {
+        qWarning() << "getScreenRect is empty";
+        return;
     }
 
     if (isFullScreen() && qsc::IDeviceManage::getInstance().getDevice(m_serial)) {
@@ -581,15 +588,71 @@ void VideoForm::resizeTo1080p()
     }
 
     if (showSize != size()) {
-        // 清掉 showEvent/resizeEvent 遗留的宽高限制，避免 resize 被夹住
-        setMinimumSize(0, 0);
-        setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+        if (clearSizeConstraints) {
+            // 清掉 showEvent/resizeEvent 遗留的宽高限制，避免 resize 被夹住
+            setMinimumSize(0, 0);
+            setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+        }
         resize(showSize);
         if (m_skin) {
             updateStyleSheet(vertical);
         }
         moveCenter();
     }
+}
+
+void VideoForm::applyStartupGeometry(const QSize &frameSize, WindowMode mode)
+{
+    if (frameSize.width() <= 0 || frameSize.height() <= 0) {
+        return;
+    }
+    m_windowMode = mode;
+    m_frameSize = frameSize;
+    m_widthHeightRatio = 1.0f * frameSize.width() / frameSize.height();
+    ui->keepRatioWidget->setWidthHeightRatio(m_widthHeightRatio);
+
+    const bool vertical = m_widthHeightRatio < 1.0f;
+    const QRect savedRect = Config::getInstance().getRect(m_serial);
+    const bool frameVertical = frameSize.height() > frameSize.width();
+    const bool savedRectVertical = savedRect.height() > savedRect.width();
+    if (mode == WindowMode::Normal && savedRect.isValid() && frameVertical == savedRectVertical) {
+        // 普通模式恢复上次保存的窗口矩形（mark: resize is for fix setGeometry magneticwidget bug）
+        if (m_skin) {
+            updateStyleSheet(vertical);
+        }
+        resize(savedRect.size());
+        setGeometry(savedRect);
+        return;
+    }
+    applyDisplaySize(vertical, mode == WindowMode::ShortSide1080);
+}
+
+void VideoForm::setWindowMode(WindowMode mode)
+{
+    if (m_windowMode == mode) {
+        return;
+    }
+    m_windowMode = mode;
+    if (m_frameSize.width() <= 0 || m_frameSize.height() <= 0) {
+        return;
+    }
+    m_widthHeightRatio = 1.0f * m_frameSize.width() / m_frameSize.height();
+    ui->keepRatioWidget->setWidthHeightRatio(m_widthHeightRatio);
+    applyDisplaySize(m_widthHeightRatio < 1.0f, true);
+    saveWindowRect();
+}
+
+WindowMode VideoForm::windowMode() const
+{
+    return m_windowMode;
+}
+
+void VideoForm::saveWindowRect()
+{
+    if (m_serial.isEmpty()) {
+        return;
+    }
+    Config::getInstance().setRect(m_serial, geometry());
 }
 
 void VideoForm::switchFullScreen()
@@ -717,7 +780,7 @@ void VideoForm::updateFPS(quint32 fps)
 {
     //qDebug() << "FPS:" << fps;
     m_fps = fps;
-    CliStateCache::instance().setFps(m_serial, fps);
+    CliDeviceRuntime::instance().setFps(m_serial, fps);
     if (!m_fpsLabel) {
         return;
     }
@@ -735,9 +798,9 @@ void VideoForm::grabCursor(bool grab)
     MouseTap::getInstance()->enableMouseEventTap(rc, grab);
 }
 
-void VideoForm::onFrame(int width, int height, uint8_t *dataY, uint8_t *dataU, uint8_t *dataV, int linesizeY, int linesizeU, int linesizeV)
+void VideoForm::onFrame(const qsc::VideoFrame &frame)
 {
-    updateRender(width, height, dataY, dataU, dataV, linesizeY, linesizeU, linesizeV);
+    updateRender(frame);
 }
 
 void VideoForm::staysOnTop(bool top)
@@ -970,11 +1033,12 @@ void VideoForm::resizeEvent(QResizeEvent *event)
 void VideoForm::closeEvent(QCloseEvent *event)
 {
     Q_UNUSED(event)
+    invalidateMask();
     auto device = qsc::IDeviceManage::getInstance().getDevice(m_serial);
     if (!device) {
         return;
     }
-    Config::getInstance().setRect(device->getSerial(), geometry());
+    saveWindowRect();
     device->disconnectDevice();
 #ifdef Q_OS_WIN32
     ::SetThreadExecutionState(ES_CONTINUOUS);

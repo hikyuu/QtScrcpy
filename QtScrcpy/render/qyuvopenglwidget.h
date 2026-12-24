@@ -5,6 +5,21 @@
 #include <QOpenGLShaderProgram>
 #include <QOpenGLWidget>
 #include <QElapsedTimer>
+#include <QMutex>
+
+#include <memory>
+
+class QOffscreenSurface;
+class QThread;
+class YuvUploadWorker;
+
+// GUI 线程绘制与上传线程共享的纹理信息（由 mutex 保护）
+struct YuvUploadShared
+{
+    QMutex mutex;
+    GLuint tex[3] = { 0, 0, 0 };
+    bool ready = false;
+};
 
 class QYUVOpenGLWidget
     : public QOpenGLWidget
@@ -20,7 +35,8 @@ public:
 
     void setFrameSize(const QSize &frameSize);
     const QSize &frameSize();
-    void updateTextures(quint8 *dataY, quint8 *dataU, quint8 *dataV, quint32 linesizeY, quint32 linesizeU, quint32 linesizeV);
+    void updateTextures(const quint8 *dataY, const quint8 *dataU, const quint8 *dataV,
+                        int linesizeY, int linesizeU, int linesizeV, const std::shared_ptr<void> &owner);
 
 protected:
     void initializeGL() override;
@@ -29,32 +45,25 @@ protected:
 
 private:
     void initShader();
-    void initTextures();
-    void deInitTextures();
-    void updateTexture(GLuint texture, quint32 textureType, quint8 *pixels, quint32 stride);
+    void startUploadWorker();
+    void stopUploadWorker();
 
 private:
     QElapsedTimer elapsedTimer;
     // 视频帧尺寸
     QSize m_frameSize = { -1, -1 };
-    bool m_needUpdate = false;
-    bool m_textureInited = false;
 
     // 顶点缓冲对象(Vertex Buffer Objects, VBO)：默认即为VertexBuffer(GL_ARRAY_BUFFER)类型
     QOpenGLBuffer m_vbo;
 
     // 着色器程序：编译链接着色器
     QOpenGLShaderProgram m_shaderProgram;
-    // ... 现有变量
-    GLuint m_pbo[3][2] = {{0}};      // 双PBO缓冲，每个YUV分量两个PBO
-    int m_pboIndex[3] = {0};         // 当前各分量PBO索引
 
-    // YUV纹理，用于生成纹理贴图
-    GLuint m_texture[3] = { 0 };
-
-    void deInitPBOs();
-
-    void initPBOs();
+    // 上传线程：独立 GL 上下文（与控件上下文共享纹理），PBO/纹理上传全部在其中完成
+    YuvUploadWorker *m_uploadWorker = nullptr;
+    QThread *m_uploadThread = nullptr;
+    QOffscreenSurface *m_uploadSurface = nullptr;
+    YuvUploadShared m_shared;
 };
 
 #endif // QYUVOPENGLWIDGET_H

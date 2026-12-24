@@ -32,6 +32,7 @@ public:
     void pushEvent(const QString &event, const QJsonObject &data);
     void subscribeEvent(QLocalSocket *socket);
     void unsubscribeEvent(QLocalSocket *socket);
+    bool hasSubscribers() const;
 
     bool isRunning() const;
     bool isAlive(QLocalSocket *socket) const;
@@ -40,6 +41,8 @@ signals:
     // 收到一条完整请求，已在主线程
     void requestReceived(QLocalSocket *socket, int id, const QString &cmd, const QJsonObject &args);
     void clientDisconnected(QLocalSocket *socket);
+    // 是否存在日志事件订阅者（m_subscribers 非空状态变化时发出，主线程）
+    void subscribersChanged(bool hasSubscribers);
 
 private slots:
     void onNewConnection();
@@ -50,11 +53,13 @@ private:
     void writeObject(QLocalSocket *socket, const QJsonObject &obj);
     void sendError(QLocalSocket *socket, int id, const QString &cmd, const QString &error);
     void dropClient(QLocalSocket *socket);
+    void updateSubscribersState();
 
     QLocalServer *m_server;
     QHash<QLocalSocket *, QByteArray> m_buffers;
     QSet<QLocalSocket *> m_subscribers;
     bool m_pushing;
+    bool m_hasSubscribers;
 };
 
 #endif // CLISERVER_H

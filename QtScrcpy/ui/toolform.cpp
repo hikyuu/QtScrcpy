@@ -129,11 +129,10 @@ void ToolForm::on_maxBtn_clicked()
 void ToolForm::on_maskBtn_clicked()
 {
     qDebug()<< "on_maskBtn_clicked";
-    auto device = qsc::IDeviceManage::getInstance().getDevice(m_serial);
-    if (!device) {
-        return;
+    VideoForm *videoForm = dynamic_cast<VideoForm *>(parent());
+    if (videoForm) {
+        videoForm->toggleMask();
     }
-    device->keyboard(device->getUserData());
 }
 
 void ToolForm::on_returnBtn_clicked()

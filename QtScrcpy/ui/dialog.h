@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QMessageBox>
 #include <QMenu>
+#include <QMutex>
 #include <QSystemTrayIcon>
 #include <QListWidget>
 #include <QTimer>
@@ -13,7 +14,9 @@
 
 #include "adbprocess.h"
 #include "../QtScrcpyCore/include/QtScrcpyCore.h"
+#include "../cli/cliuiadapter.h"
 #include "audio/audiooutput.h"
+#include "autoscriptcoordinator.h"
 
 #ifdef Q_OS_WIN32
 #include "../util/winutils.h"
@@ -26,7 +29,7 @@ namespace Ui
 class QYUVOpenGLWidget;
 class CliController;
 class VideoForm;
-class Dialog : public QWidget
+class Dialog : public QWidget, public CliUiAdapter
 {
     Q_OBJECT
 
@@ -39,7 +42,7 @@ public:
     void getIPbyIp();
 
     // 按当前 UI / config.ini 的设置组装连接参数（serial 由参数指定）
-    qsc::DeviceParams buildDeviceParams(const QString &serial);
+    qsc::DeviceParams buildDeviceParams(const QString &serial) override;
     // 是否为 MOBA 模式脚本（脚本顶层 "moba": true）
     static bool isMobaScript(const QString &script);
 
@@ -78,6 +81,9 @@ private slots:
 
     void on_autoUpdatecheckBox_toggled(bool checked);
 
+    // 在 GUI 线程批量追加 outLog 缓冲
+    void flushPendingOutLogs();
+
 private:
     bool checkAdbRun();
     void initUI();
@@ -88,9 +94,7 @@ private:
     void execAdbCmd();
     void delayMs(int ms);
     QString getGameScript(const QString &fileName);
-    QStringList findScriptsForPackage(const QString &packageName) const;
     void onForegroundPackageChanged(const QString &serial, const QString &packageName);
-    void applyAutoScript(const QString &serial, const QString &packageName);
     void slotActivated(QSystemTrayIcon::ActivationReason reason);
     int findDeviceFromeSerialBox(bool wifi);
     quint32 getBitRate();
@@ -110,15 +114,15 @@ private:
     QTimer m_autoUpdatetimer;
     CliController *m_cliController = nullptr;
     QHash<QString, QPointer<VideoForm>> m_videoForms;
-    struct AutoScriptState
-    {
-        QString foregroundPackage;
-        QString scriptFile;
-        bool autoEnabledGameMap = false;
-        quint64 foregroundGeneration = 0;
-    };
-    QHash<QString, AutoScriptState> m_autoScriptStates;
+    // 前台应用 → 脚本自动切换（防抖/候选/映射开关策略都在 coordinator 内）
+    AutoScriptCoordinator m_autoScriptCoordinator;
 
+    // outLog 跨线程缓冲：outLog 只入缓冲并投递一次 flush 事件
+    QMutex m_outLogMutex;
+    QString m_pendingOutLogText;
+    bool m_pendingOutLogHasPart = false;
+    bool m_outLogFlushScheduled = false;
+    int m_outLogDropped = 0;
 };
 
 #endif // DIALOG_H

@@ -1,0 +1,19 @@
+---
+description: 每次修改代码后必须编译并启动 Debug 版 QtScrcpy
+alwaysApply: true
+enabled: true
+updatedAt: 2026-12-23T00:00:00.000Z
+provider:
+---
+
+# 每次修改后启动 Debug
+
+- 每次完成代码或配置修改后，必须执行：
+
+  ```bash
+  scripts/build_win.bat Debug --run
+  ```
+
+- `--run` 已包含编译与启动两步，会在 `output/x64/Debug/` 下启动 `QtScrcpy.exe`，无需再手动执行一次 Debug 编译。
+- 以脚本退出码判定成败：`0` 表示编译并已启动；非 `0` 时按 `qtscrcpy-build` skill 排查并修复，不得在未启动 Debug 的情况下宣称修改完成。
+- 纯只读查询、未产生文件改动时无需执行。

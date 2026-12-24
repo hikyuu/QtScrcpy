@@ -2,17 +2,13 @@
 
 #include <QCoreApplication>
 #include <QDebug>
-#include <QLocalSocket>
+#include <QMap>
 #include <QRegularExpression>
 #include <QTimer>
 
-#include "../QtScrcpyCore/include/QtScrcpyCore.h"
-#include "../ui/dialog.h"
-#include "../util/config.h"
-#include "clidef.h"
-#include "cliserver.h"
-#include "clistate.h"
-#include "logbus.h"
+#include "clicommands.h"
+#include "cliuiadapter.h"
+#include "deviceruntime.h"
 
 namespace
 {
@@ -48,32 +44,73 @@ namespace
 
 } // namespace
 
-CliController::CliController(Dialog *dialog, QObject *parent) : QObject(parent), m_dialog(dialog), m_server(new CliServer(this)), m_adbBusy(false), m_logFlushScheduled(false)
+CliController::CliController(const cli::CliControllerDeps &deps, CliUiAdapter *ui, QObject *parent)
+    : QObject(parent), m_ui(ui)
 {
-    connect(m_server, &CliServer::requestReceived, this, &CliController::onRequest);
-    connect(&m_adb, &qsc::AdbProcess::adbProcessResult, this, &CliController::onAdbResult);
-    connect(&LogBus::instance(), &LogBus::logAdded, this, &CliController::onLogAdded);
-
-    qsc::IDeviceManage &manager = qsc::IDeviceManage::getInstance();
-    connect(&manager, &qsc::IDeviceManage::deviceConnected, this, &CliController::onDeviceConnected);
-    connect(&manager, &qsc::IDeviceManage::deviceDisconnected, this, &CliController::onDeviceDisconnected);
-
-    m_adbTimer.setSingleShot(true);
-    connect(&m_adbTimer, &QTimer::timeout, this, &CliController::onAdbTimeout);
+    initWithDeps(deps);
 }
 
 CliController::~CliController()
 {
-    if (m_adb.isRunning()) {
-        m_adb.kill();
+    if (m_logTail) {
+        m_logTail->setLogAddedEnabled(false);
+        m_logTail->setListener(nullptr);
+    }
+    if (m_transport) {
+        m_transport->setListener(nullptr);
+    }
+    if (m_adb) {
+        m_adb->setListener(nullptr);
+        if (m_adb->isRunning()) {
+            m_adb->kill();
+        }
+    }
+    if (m_devices) {
+        m_devices->setListener(nullptr);
+    }
+    m_pendingLogs.clear();
+}
+
+void CliController::initWithDeps(const cli::CliControllerDeps &deps)
+{
+    m_transport = deps.transport;
+    m_adb = deps.adb;
+    m_devices = deps.devices;
+    m_logTail = deps.logTail;
+    m_config = deps.config;
+    m_adbTimeoutMs = deps.adbTimeoutMs > 0 ? deps.adbTimeoutMs : cli::kRequestTimeoutMs;
+
+    m_adbTimer.setSingleShot(true);
+    connect(&m_adbTimer, &QTimer::timeout, this, &CliController::onAdbTimeout);
+
+    if (m_transport) {
+        m_transport->setListener(this);
+    }
+    if (m_adb) {
+        m_adb->setListener(this);
+    }
+    if (m_devices) {
+        m_devices->setListener(this);
+    }
+    if (m_logTail) {
+        m_logTail->setListener(this);
+        // 默认没有 CLI 订阅者，先关闭 logAdded 发射，避免每条日志跨线程投递
+        m_logTail->setLogAddedEnabled(m_transport && m_transport->hasSubscribers());
     }
 }
 
 bool CliController::start()
 {
-    const bool ok = m_server->start();
+    if (!m_transport) {
+        return false;
+    }
+    const bool ok = m_transport->start();
     if (ok) {
-        qInfo() << "qtscrcpy-cli is available, log file:" << LogBus::instance().logFilePath();
+        if (m_logTail) {
+            m_logTail->setLogAddedEnabled(m_transport->hasSubscribers());
+        }
+        qInfo() << "qtscrcpy-cli is available, log file:"
+                << (m_logTail ? m_logTail->logFilePath() : QString());
     }
     return ok;
 }
@@ -82,52 +119,66 @@ bool CliController::start()
 // 请求分发
 //
 
-void CliController::onRequest(QLocalSocket *socket, int id, const QString &cmd, const QJsonObject &args)
+void CliController::onTransportRequest(cli::CliClientId client, int id, const QString &cmd,
+                                       const QJsonObject &args)
 {
-    if ("ping" == cmd) {
-        handlePing(socket, id, args);
-        return;
-    }
-    if ("devices" == cmd || "status" == cmd) {
-        handleDevices(socket, id, cmd, args);
-        return;
-    }
-    if ("log" == cmd) {
-        handleLog(socket, id, args);
-        return;
-    }
-    if ("start" == cmd) {
-        handleStart(socket, id, args);
-        return;
-    }
-    if ("stop" == cmd) {
-        handleStop(socket, id, args);
-        return;
-    }
-    if ("connect" == cmd || "disconnect" == cmd || "tcpip" == cmd || "adb" == cmd) {
-        handleAdb(socket, id, cmd, args);
+    const cli::CommandSpec *spec = cli::findCommand(cmd);
+    if (!spec || !spec->remote) {
+        m_transport->replyError(client, id, cmd, QString("unknown command: %1").arg(cmd));
         return;
     }
 
-    m_server->replyError(socket, id, cmd, QString("unknown command: %1").arg(cmd));
+    QString error;
+    if (!cli::validateRequestArgs(*spec, args, error)) {
+        m_transport->replyError(client, id, cmd, error);
+        return;
+    }
+
+    switch (spec->handler) {
+    case cli::Handler::Ping:
+        handlePing(client, id, spec->name, args);
+        return;
+    case cli::Handler::Devices:
+        handleDevices(client, id, spec->name, args);
+        return;
+    case cli::Handler::Log:
+        handleLog(client, id, spec->name, args);
+        return;
+    case cli::Handler::Start:
+        handleStart(client, id, spec->name, args);
+        return;
+    case cli::Handler::Stop:
+        handleStop(client, id, spec->name, args);
+        return;
+    case cli::Handler::Connect:
+    case cli::Handler::Disconnect:
+    case cli::Handler::Tcpip:
+    case cli::Handler::Adb:
+        handleAdb(client, id, spec->handler, spec->name, args);
+        return;
+    default:
+        break;
+    }
+
+    m_transport->replyError(client, id, cmd, QString("unknown command: %1").arg(cmd));
 }
 
-void CliController::handlePing(QLocalSocket *socket, int id, const QJsonObject &args)
+void CliController::handlePing(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args)
 {
     Q_UNUSED(args);
 
     QJsonObject data;
-    data.insert("version", cli::kProtocolVersion);
-    data.insert("appVersion", QCoreApplication::applicationVersion());
-    data.insert("pid", static_cast<double>(QCoreApplication::applicationPid()));
-    data.insert("logFile", LogBus::instance().logFilePath());
-    m_server->reply(socket, id, "ping", data);
+    data.insert(cli::key::ProtocolVersion, cli::kProtocolVersion);
+    data.insert(cli::key::AppVersion, QCoreApplication::applicationVersion());
+    data.insert(cli::key::Pid, static_cast<double>(QCoreApplication::applicationPid()));
+    data.insert(cli::key::LogFile, m_logTail ? m_logTail->logFilePath() : QString());
+    m_transport->reply(client, id, cmd, data);
 }
 
-void CliController::handleDevices(QLocalSocket *socket, int id, const QString &cmd, const QJsonObject &args)
+void CliController::handleDevices(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args)
 {
     AdbRequest request;
-    request.socket = socket;
+    request.client = client;
     request.id = id;
     request.cmd = cmd;
     request.args = args;
@@ -136,196 +187,180 @@ void CliController::handleDevices(QLocalSocket *socket, int id, const QString &c
     enqueueAdb(request);
 }
 
-void CliController::handleLog(QLocalSocket *socket, int id, const QJsonObject &args)
+void CliController::handleLog(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args)
 {
-    const int count = args.value("count").toInt(200);
-    const QString level = args.value("level").toString().trimmed();
-    const bool follow = args.value("follow").toBool(false);
+    const cli::CommandSpec *spec = cli::findCommand(cmd);
+    if (!spec) {
+        m_transport->replyError(client, id, cmd, QString("unknown command: %1").arg(cmd));
+        return;
+    }
+    const int count = cli::intArg(*spec, args, cli::key::Count);
+    const QString level = cli::stringArg(*spec, args, cli::key::Level).trimmed();
+    const bool follow = cli::boolArg(*spec, args, cli::key::Follow);
 
     QJsonArray entries;
-    const QVector<LogEntry> logs = LogBus::instance().tail(count, level);
+    const QVector<cli::CliLogRecord> logs = m_logTail ? m_logTail->tail(count, level)
+                                                      : QVector<cli::CliLogRecord>();
     for (int i = 0; i < logs.size(); ++i) {
         QJsonObject item;
-        item.insert("time", logs.at(i).time);
-        item.insert("level", logs.at(i).level);
-        item.insert("msg", logs.at(i).msg);
+        item.insert(cli::key::Time, logs.at(i).time);
+        item.insert(cli::key::Level, logs.at(i).level);
+        item.insert(cli::key::Msg, logs.at(i).msg);
         entries.append(item);
     }
 
     QJsonObject data;
-    data.insert("file", LogBus::instance().logFilePath());
-    data.insert("entries", entries);
-    m_server->reply(socket, id, "log", data);
+    data.insert(cli::key::File, m_logTail ? m_logTail->logFilePath() : QString());
+    data.insert(cli::key::Entries, entries);
+    m_transport->reply(client, id, cmd, data);
 
     if (follow) {
-        m_server->subscribeEvent(socket);
+        m_transport->subscribeEvent(client);
     }
 }
 
-void CliController::handleStart(QLocalSocket *socket, int id, const QJsonObject &args)
+void CliController::handleStart(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args)
 {
-    const QString serial = args.value("serial").toString().trimmed();
-    if (serial.isEmpty()) {
-        m_server->replyError(socket, id, "start", "missing argument: serial");
+    const cli::CommandSpec *spec = cli::findCommand(cmd);
+    if (!spec) {
+        m_transport->replyError(client, id, cmd, QString("unknown command: %1").arg(cmd));
         return;
     }
-    if (qsc::IDeviceManage::getInstance().getDevice(serial)) {
-        m_server->replyError(socket, id, "start", QString("device already registered: %1").arg(serial));
+    const QString serial = args.value(cli::key::Serial).toString().trimmed();
+    if (serial.isEmpty()) {
+        m_transport->replyError(client, id, cmd, QString("missing argument: %1").arg(cli::key::Serial));
+        return;
+    }
+    if (m_devices && m_devices->isRegistered(serial)) {
+        m_transport->replyError(client, id, cmd, QString("device already registered: %1").arg(serial));
         return;
     }
 
     // 基准值取 UI / config.ini 的当前设置，CLI 未指定的项沿用
-    qsc::DeviceParams params = m_dialog->buildDeviceParams(serial);
-    if (args.contains("maxSize")) {
-        const int maxSize = args.value("maxSize").toInt(static_cast<int>(params.maxSize));
-        params.maxSize = static_cast<quint16>(maxSize < 0 ? 0 : maxSize);
+    qsc::DeviceParams params;
+    if (m_ui) {
+        params = m_ui->buildDeviceParams(serial);
     }
-    if (args.contains("bitRate")) {
-        params.bitRate = static_cast<quint32>(args.value("bitRate").toInt(static_cast<int>(params.bitRate)));
-    }
-    if (args.contains("maxFps")) {
-        params.maxFps = static_cast<quint32>(args.value("maxFps").toInt(static_cast<int>(params.maxFps)));
-    }
-    if (args.contains("useReverse")) {
-        params.useReverse = args.value("useReverse").toBool(params.useReverse);
-    }
-    if (args.contains("closeScreen")) {
-        params.closeScreen = args.value("closeScreen").toBool(params.closeScreen);
-    }
-    if (args.contains("stayAwake")) {
-        params.stayAwake = args.value("stayAwake").toBool(params.stayAwake);
-    }
-    if (args.contains("display")) {
-        params.display = args.value("display").toBool(params.display);
-    }
-    if (args.contains("recordFile")) {
-        params.recordFile = args.value("recordFile").toBool(params.recordFile);
-    }
-    if (args.contains("recordPath")) {
-        params.recordPath = args.value("recordPath").toString();
-    }
-    if (args.contains("gameScript")) {
-        params.gameScript = args.value("gameScript").toString();
-    }
-    if (args.contains("lockVideoOrientation")) {
-        params.lockVideoOrientation = args.value("lockVideoOrientation").toInt(params.lockVideoOrientation);
-    }
-    if (args.contains("recordFileFormat")) {
-        params.recordFileFormat = args.value("recordFileFormat").toString();
-    }
-    if (args.contains("renderExpiredFrames")) {
-        params.renderExpiredFrames = args.value("renderExpiredFrames").toBool(params.renderExpiredFrames);
-    }
-    if (args.contains("codecOptions")) {
-        params.codecOptions = args.value("codecOptions").toString();
-    }
-    if (args.contains("codecName")) {
-        params.codecName = args.value("codecName").toString();
-    }
-    if (args.contains("pushFilePath")) {
-        params.pushFilePath = args.value("pushFilePath").toString();
-    }
-    if (args.contains("serverRemotePath")) {
-        params.serverRemotePath = args.value("serverRemotePath").toString();
-    }
-    if (args.contains("logLevel")) {
-        params.logLevel = args.value("logLevel").toString();
+    params.serial = serial;
+    QString applyError;
+    if (!cli::applyStartArgs(*spec, args, params, &applyError)) {
+        m_transport->replyError(client, id, cmd, applyError);
+        return;
     }
 
-    m_streamBitRates.insert(serial, params.bitRate);
-    if (!qsc::IDeviceManage::getInstance().connectDevice(params)) {
-        m_streamBitRates.remove(serial);
-        m_server->replyError(socket, id, "start",
-                             QString("start failed: %1 (设备已注册或刚停止但尚未完全退出，可先 stop 再重试；"
-                                     "仍失败请用 log 查看主程序日志)")
-                                 .arg(serial));
+    CliDeviceRuntime::instance().setBitRate(serial, params.bitRate);
+    if (!m_devices || !m_devices->connectDevice(params)) {
+        CliDeviceRuntime::instance().clear(serial);
+        m_transport->replyError(client, id, cmd,
+                                QString("start failed: %1 (设备已注册或刚停止但尚未完全退出，可先 stop 再重试；"
+                                        "仍失败请用 log 查看主程序日志)")
+                                    .arg(serial));
         return;
     }
 
     QJsonObject data;
-    data.insert("serial", serial);
-    data.insert("state", "connecting");
+    data.insert(cli::key::Serial, serial);
+    data.insert(cli::key::State, cli::value::Connecting);
 
-    if (!args.value("wait").toBool(true)) {
-        m_server->reply(socket, id, "start", data);
+    if (!cli::boolArg(*spec, args, cli::key::Wait)) {
+        m_transport->reply(client, id, cmd, data);
         return;
     }
 
     StartRequest request;
-    request.socket = socket;
+    request.client = client;
     request.id = id;
+    request.cmd = cmd;
     request.serial = serial;
     m_startRequests.append(request);
 
-    const int timeout = args.value("timeout").toInt(20);
+    const int timeout = cli::intArg(*spec, args, cli::key::Timeout);
     if (timeout > 0) {
-        const QPointer<QLocalSocket> guard(socket);
-        QTimer::singleShot(timeout * 1000, this, [this, guard, id, serial, timeout]() {
+        QTimer::singleShot(timeout * 1000, this, [this, client, id, cmd, serial, timeout]() {
             for (int i = 0; i < m_startRequests.size(); ++i) {
-                if (m_startRequests.at(i).id != id || m_startRequests.at(i).socket != guard) {
+                if (m_startRequests.at(i).id != id || m_startRequests.at(i).client != client) {
                     continue;
                 }
                 m_startRequests.removeAt(i);
-                qsc::IDeviceManage::getInstance().disconnectDevice(serial);
-                m_server->replyError(guard, id, "start", QString("connect timeout (%1s): %2").arg(timeout).arg(serial));
+                if (m_devices) {
+                    m_devices->disconnectDevice(serial);
+                }
+                m_transport->replyError(client, id, cmd,
+                                        QString("connect timeout (%1s): %2").arg(timeout).arg(serial));
                 break;
             }
         });
     }
 }
 
-void CliController::handleStop(QLocalSocket *socket, int id, const QJsonObject &args)
+void CliController::handleStop(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args)
 {
-    const QString serial = args.value("serial").toString().trimmed();
+    const QString serial = args.value(cli::key::Serial).toString().trimmed();
     if (serial.isEmpty()) {
-        m_server->replyError(socket, id, "stop", "missing argument: serial");
+        m_transport->replyError(client, id, cmd, QString("missing argument: %1").arg(cli::key::Serial));
         return;
     }
 
-    if (!qsc::IDeviceManage::getInstance().disconnectDevice(serial)) {
-        m_server->replyError(socket, id, "stop", QString("device not connected: %1").arg(serial));
+    if (!m_devices || !m_devices->disconnectDevice(serial)) {
+        m_transport->replyError(client, id, cmd, QString("device not connected: %1").arg(serial));
         return;
     }
 
     QJsonObject data;
-    data.insert("serial", serial);
-    data.insert("stopped", true);
-    m_server->reply(socket, id, "stop", data);
+    data.insert(cli::key::Serial, serial);
+    data.insert(cli::key::Stopped, true);
+    m_transport->reply(client, id, cmd, data);
 }
 
-void CliController::handleAdb(QLocalSocket *socket, int id, const QString &cmd, const QJsonObject &args)
+void CliController::handleAdb(cli::CliClientId client, int id, cli::Handler handler, const QString &cmd,
+                              const QJsonObject &args)
 {
+    const cli::CommandSpec *spec = cli::findCommand(cmd);
+    if (!spec) {
+        m_transport->replyError(client, id, cmd, QString("unknown command: %1").arg(cmd));
+        return;
+    }
     AdbRequest request;
-    request.socket = socket;
+    request.client = client;
     request.id = id;
     request.cmd = cmd;
     request.args = args;
-    request.serial = args.value("serial").toString().trimmed();
+    request.serial = args.value(cli::key::Serial).toString().trimmed();
 
-    if ("connect" == cmd) {
-        const QString address = args.value("address").toString().trimmed();
+    switch (handler) {
+    case cli::Handler::Connect: {
+        const QString address = args.value(cli::key::Address).toString().trimmed();
         if (address.isEmpty()) {
-            m_server->replyError(socket, id, cmd, "missing argument: address");
+            m_transport->replyError(client, id, cmd, QString("missing argument: %1").arg(cli::key::Address));
             return;
         }
         request.adbArgs << "connect" << address;
-    } else if ("disconnect" == cmd) {
+        break;
+    }
+    case cli::Handler::Disconnect: {
         request.adbArgs << "disconnect";
-        const QString address = args.value("address").toString().trimmed();
+        const QString address = args.value(cli::key::Address).toString().trimmed();
         if (!address.isEmpty()) {
             request.adbArgs << address;
         }
-    } else if ("tcpip" == cmd) {
-        request.adbArgs << "tcpip" << QString::number(args.value("port").toInt(5555));
-    } else {
-        const QJsonArray list = args.value("args").toArray();
+        break;
+    }
+    case cli::Handler::Tcpip:
+        request.adbArgs << "tcpip" << QString::number(cli::intArg(*spec, args, cli::key::Port));
+        break;
+    case cli::Handler::Adb: {
+        const QJsonArray list = args.value(cli::key::Args).toArray();
         if (list.isEmpty()) {
-            m_server->replyError(socket, id, cmd, "missing argument: args");
+            m_transport->replyError(client, id, cmd, QString("missing argument: %1").arg(cli::key::Args));
             return;
         }
         for (int i = 0; i < list.size(); ++i) {
             request.adbArgs << list.at(i).toString();
         }
+        break;
+    }
+    default:
+        return;
     }
 
     enqueueAdb(request);
@@ -343,28 +378,29 @@ void CliController::enqueueAdb(const AdbRequest &request)
 
 void CliController::runNextAdb()
 {
-    if (m_adbBusy || m_adbQueue.isEmpty()) {
+    if (m_adbBusy || m_adbQueue.isEmpty() || !m_adb) {
         return;
     }
 
     m_currentAdb = m_adbQueue.takeFirst();
     m_adbBusy = true;
-    m_adbTimer.start(cli::kRequestTimeoutMs);
-    m_adb.execute(m_currentAdb.serial, m_currentAdb.adbArgs);
+    m_adbTimer.start(m_adbTimeoutMs);
+    m_adb->execute(m_currentAdb.serial, m_currentAdb.adbArgs);
 }
 
 void CliController::onAdbTimeout()
 {
-    if (!m_adbBusy) {
+    if (!m_adbBusy || !m_adb) {
         return;
     }
 
     m_currentAdb.answered = true;
-    m_server->replyError(m_currentAdb.socket, m_currentAdb.id, m_currentAdb.cmd, "adb command timeout");
+    m_transport->replyError(m_currentAdb.client, m_currentAdb.id, m_currentAdb.cmd,
+                            "adb command timeout");
 
-    if (m_adb.isRunning()) {
+    if (m_adb->isRunning()) {
         // kill 之后仍会走到 onAdbResult，由它推进队列
-        m_adb.kill();
+        m_adb->kill();
         return;
     }
 
@@ -373,12 +409,12 @@ void CliController::onAdbTimeout()
     runNextAdb();
 }
 
-void CliController::onAdbResult(qsc::AdbProcess::ADB_EXEC_RESULT result)
+void CliController::onAdbResult(cli::CliAdbResult result)
 {
-    if (!m_adbBusy) {
+    if (!m_adbBusy || !m_adb) {
         return;
     }
-    if (qsc::AdbProcess::AER_SUCCESS_START == result) {
+    if (cli::CliAdbResult::SuccessStart == result) {
         return; // 非终态
     }
 
@@ -387,23 +423,23 @@ void CliController::onAdbResult(qsc::AdbProcess::ADB_EXEC_RESULT result)
     m_adbBusy = false;
 
     if (!answered) {
-        const bool success = (qsc::AdbProcess::AER_SUCCESS_EXEC == result);
-        const QString errOut = m_adb.getErrorOut().trimmed();
+        const bool success = (cli::CliAdbResult::Success == result);
+        const QString errOut = m_adb->errorOut().trimmed();
 
         if (m_currentAdb.parseDevices) {
             if (success) {
                 QJsonObject data;
-                const QString filter = m_currentAdb.args.value("serial").toString().trimmed();
-                data.insert("devices", collectDevices(parseAdbDevices(m_adb.getStdOut()), filter));
+                const QString filter = m_currentAdb.args.value(cli::key::Serial).toString().trimmed();
+                data.insert(cli::key::Devices, collectDevices(parseAdbDevices(m_adb->stdOut()), filter));
                 finishCurrentAdb(data, QString());
             } else {
                 finishCurrentAdb(QJsonObject(), QString("adb devices failed: %1").arg(errOut));
             }
         } else {
             QJsonObject data;
-            data.insert("stdout", m_adb.getStdOut());
-            data.insert("stderr", errOut);
-            data.insert("success", success);
+            data.insert(cli::key::StdOut, m_adb->stdOut());
+            data.insert(cli::key::StdErr, errOut);
+            data.insert(cli::key::Success, success);
             if (success) {
                 finishCurrentAdb(data, QString());
             } else {
@@ -420,9 +456,9 @@ void CliController::onAdbResult(qsc::AdbProcess::ADB_EXEC_RESULT result)
 void CliController::finishCurrentAdb(const QJsonObject &data, const QString &error)
 {
     if (error.isEmpty()) {
-        m_server->reply(m_currentAdb.socket, m_currentAdb.id, m_currentAdb.cmd, data);
+        m_transport->reply(m_currentAdb.client, m_currentAdb.id, m_currentAdb.cmd, data);
     } else {
-        m_server->replyError(m_currentAdb.socket, m_currentAdb.id, m_currentAdb.cmd, error);
+        m_transport->replyError(m_currentAdb.client, m_currentAdb.id, m_currentAdb.cmd, error);
     }
 }
 
@@ -430,7 +466,7 @@ void CliController::finishCurrentAdb(const QJsonObject &data, const QString &err
 // 数据组装
 //
 
-QJsonArray CliController::parseAdbDevices(const QString &stdOut) const
+QJsonArray CliController::parseAdbDevices(const QString &stdOut)
 {
     QJsonArray result;
     const QStringList lines = splitLines(stdOut);
@@ -446,8 +482,8 @@ QJsonArray CliController::parseAdbDevices(const QString &stdOut) const
         }
 
         QJsonObject item;
-        item.insert("serial", parts.at(0));
-        item.insert("state", parts.at(1));
+        item.insert(cli::key::Serial, parts.at(0));
+        item.insert(cli::key::State, parts.at(1));
         // -l 的附加信息形如 model:SM_G973F transport_id:2
         for (int j = 2; j < parts.size(); ++j) {
             const int colon = parts.at(j).indexOf(':');
@@ -462,41 +498,42 @@ QJsonArray CliController::parseAdbDevices(const QString &stdOut) const
 
 QString CliController::adbStateOf(const QJsonObject &adbInfo)
 {
-    const QString state = adbInfo.value("state").toString();
-    return state.isEmpty() ? QString("unknown") : state;
+    const QString state = adbInfo.value(cli::key::State).toString();
+    return state.isEmpty() ? QString(cli::value::Unknown) : state;
 }
 
 QJsonObject CliController::buildStreamObject(const QString &serial) const
 {
-    QString state = m_streamStates.value(serial, QString());
-    if (state.isEmpty() && qsc::IDeviceManage::getInstance().getDevice(serial)) {
+    const CliDeviceRuntimeState runtime = CliDeviceRuntime::instance().state(serial);
+    QString state = runtime.streamState;
+    if (state.isEmpty() && m_devices && m_devices->isRegistered(serial)) {
         // 已发起连接但还没收到成功/失败结果（start --no-wait 之后的窗口期）
-        state = "connecting";
+        state = cli::value::Connecting;
     }
 
     QJsonObject obj;
-    obj.insert("state", state.isEmpty() ? QString("idle") : state);
-    obj.insert("streaming", "streaming" == state);
-    if ("streaming" != state) {
+    obj.insert(cli::key::State, state.isEmpty() ? QString(cli::value::Idle) : state);
+    obj.insert(cli::key::Streaming, cli::value::Streaming == state);
+    if (cli::value::Streaming != state) {
         return obj;
     }
 
-    const QSize size = m_streamSizes.value(serial);
-    if (size.isValid()) {
-        obj.insert("size", QString("%1x%2").arg(size.width()).arg(size.height()));
+    if (runtime.size.isValid()) {
+        obj.insert(cli::key::Size,
+                   QString("%1x%2").arg(runtime.size.width()).arg(runtime.size.height()));
     }
-    obj.insert("fps", static_cast<int>(CliStateCache::instance().fps(serial)));
-    obj.insert("bitRate", static_cast<double>(m_streamBitRates.value(serial, 0)));
+    obj.insert(cli::key::Fps, static_cast<int>(runtime.fps));
+    obj.insert(cli::key::BitRate, static_cast<double>(runtime.bitRate));
     return obj;
 }
 
 QJsonObject CliController::buildDeviceObject(const QString &serial, const QJsonObject &adbInfo) const
 {
     QJsonObject item = adbInfo;
-    item.insert("serial", serial);
-    item.insert("adbState", adbStateOf(adbInfo));
-    item.insert("nickname", Config::getInstance().getNickName(serial));
-    item.insert("stream", buildStreamObject(serial));
+    item.insert(cli::key::Serial, serial);
+    item.insert(cli::key::AdbState, adbStateOf(adbInfo));
+    item.insert(cli::key::Nickname, m_config ? m_config->nickname(serial) : QString());
+    item.insert(cli::key::Stream, buildStreamObject(serial));
     return item;
 }
 
@@ -505,23 +542,24 @@ QJsonArray CliController::collectDevices(const QJsonArray &adbDevices, const QSt
     QMap<QString, QJsonObject> devices;
     for (int i = 0; i < adbDevices.size(); ++i) {
         const QJsonObject item = adbDevices.at(i).toObject();
-        devices.insert(item.value("serial").toString(), item);
+        devices.insert(item.value(cli::key::Serial).toString(), item);
     }
 
     // 补上正在投屏但已不在 adb 列表里的设备（例如无线设备掉线）
-    const QStringList serials = qsc::IDeviceManage::getInstance().getConnectedSerials();
+    const QStringList serials = m_devices ? m_devices->connectedSerials() : QStringList();
     for (int i = 0; i < serials.size(); ++i) {
         if (devices.contains(serials.at(i))) {
             continue;
         }
         QJsonObject item;
-        item.insert("serial", serials.at(i));
-        item.insert("state", "unknown");
+        item.insert(cli::key::Serial, serials.at(i));
+        item.insert(cli::key::State, cli::value::Unknown);
         devices.insert(serials.at(i), item);
     }
 
     QJsonArray result;
-    for (QMap<QString, QJsonObject>::const_iterator it = devices.constBegin(); it != devices.constEnd(); ++it) {
+    for (QMap<QString, QJsonObject>::const_iterator it = devices.constBegin();
+         it != devices.constEnd(); ++it) {
         if (!filter.isEmpty() && it.key() != filter) {
             continue;
         }
@@ -534,18 +572,16 @@ QJsonArray CliController::collectDevices(const QJsonArray &adbDevices, const QSt
 // 设备事件
 //
 
-void CliController::onDeviceConnected(bool success, const QString &serial, const QString &deviceName, const QSize &size)
+void CliController::onDeviceConnected(bool success, const QString &serial, const QString &deviceName,
+                                      const QSize &size)
 {
     Q_UNUSED(deviceName);
 
     if (success) {
-        m_streamStates.insert(serial, "streaming");
-        m_streamSizes.insert(serial, size);
+        CliDeviceRuntime::instance().setStreamState(serial, cli::value::Streaming);
+        CliDeviceRuntime::instance().setStreamSize(serial, size);
     } else {
-        m_streamStates.remove(serial);
-        m_streamSizes.remove(serial);
-        m_streamBitRates.remove(serial);
-        CliStateCache::instance().removeDevice(serial);
+        CliDeviceRuntime::instance().clear(serial);
     }
 
     for (int i = m_startRequests.size() - 1; i >= 0; --i) {
@@ -556,44 +592,43 @@ void CliController::onDeviceConnected(bool success, const QString &serial, const
 
         if (success) {
             QJsonObject data;
-            data.insert("serial", serial);
-            data.insert("state", "streaming");
-            data.insert("size", QString("%1x%2").arg(size.width()).arg(size.height()));
-            m_server->reply(request.socket, request.id, "start", data);
+            data.insert(cli::key::Serial, serial);
+            data.insert(cli::key::State, cli::value::Streaming);
+            data.insert(cli::key::Size, QString("%1x%2").arg(size.width()).arg(size.height()));
+            m_transport->reply(request.client, request.id, request.cmd, data);
         } else {
-            m_server->replyError(request.socket, request.id, "start", QString("device connect failed: %1").arg(serial));
+            m_transport->replyError(request.client, request.id, request.cmd,
+                                    QString("device connect failed: %1").arg(serial));
         }
     }
 }
 
-void CliController::onDeviceDisconnected(QString serial)
+void CliController::onDeviceDisconnected(const QString &serial)
 {
-    m_streamStates.remove(serial);
-    m_streamSizes.remove(serial);
-    m_streamBitRates.remove(serial);
-    CliStateCache::instance().removeDevice(serial);
+    CliDeviceRuntime::instance().clear(serial);
 
     for (int i = m_startRequests.size() - 1; i >= 0; --i) {
         if (m_startRequests.at(i).serial != serial) {
             continue;
         }
         const StartRequest request = m_startRequests.takeAt(i);
-        m_server->replyError(request.socket, request.id, "start", QString("device disconnected before streaming: %1").arg(serial));
+        m_transport->replyError(request.client, request.id, request.cmd,
+                                QString("device disconnected before streaming: %1").arg(serial));
     }
 }
 
 void CliController::onLogAdded(const QString &time, const QString &level, const QString &msg)
 {
-    if (!m_server) {
+    if (!m_transport || !m_transport->hasSubscribers()) {
         return;
     }
 
     // 不能在这里直接写 socket：append() 可能正处于日志回调栈中，
     // 同步写 socket 会触发 Qt 的 disconnected/error 回调造成重入
     QJsonObject data;
-    data.insert("time", time);
-    data.insert("level", level);
-    data.insert("msg", msg);
+    data.insert(cli::key::Time, time);
+    data.insert(cli::key::Level, level);
+    data.insert(cli::key::Msg, msg);
     m_pendingLogs.append(data);
     if (m_pendingLogs.size() > kMaxPendingLogs) {
         m_pendingLogs.remove(0, m_pendingLogs.size() - kMaxPendingLogs);
@@ -609,7 +644,7 @@ void CliController::onLogAdded(const QString &time, const QString &level, const 
 void CliController::flushPendingLogs()
 {
     m_logFlushScheduled = false;
-    if (!m_server) {
+    if (!m_transport || !m_transport->hasSubscribers()) {
         m_pendingLogs.clear();
         return;
     }
@@ -617,6 +652,16 @@ void CliController::flushPendingLogs()
     const QVector<QJsonObject> pending = m_pendingLogs;
     m_pendingLogs.clear();
     for (int i = 0; i < pending.size(); ++i) {
-        m_server->pushEvent(cli::kEventLog, pending.at(i));
+        m_transport->pushEvent(cli::kEventLog, pending.at(i));
+    }
+}
+
+void CliController::onTransportSubscribersChanged(bool hasSubscribers)
+{
+    if (m_logTail) {
+        m_logTail->setLogAddedEnabled(hasSubscribers);
+    }
+    if (!hasSubscribers) {
+        m_pendingLogs.clear();
     }
 }

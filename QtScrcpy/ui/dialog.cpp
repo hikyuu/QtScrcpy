@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QKeyEvent>
+#include <QMutexLocker>
 #include <QRandomGenerator>
 #include <QTime>
 #include <QTimer>
@@ -14,6 +15,8 @@
 #include "dialog.h"
 #include "ui_dialog.h"
 #include "videoform.h"
+#include "windowgeometry.h"
+#include "keymap.h"
 #include "../cli/clicontroller.h"
 #include "../groupcontroller/groupcontroller.h"
 #include "history.h"
@@ -32,7 +35,40 @@ const QString &getKeyMapPath()
     return s_keyMapPath;
 }
 
-Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
+Dialog::Dialog(QWidget *parent)
+    : QWidget(parent),
+      ui(new Ui::Widget),
+      m_autoScriptCoordinator(
+          // 生产防抖：以 Dialog 为 context，Dialog 销毁时未到期回调自动丢弃
+          [this](int ms, std::function<void()> callback) { QTimer::singleShot(ms, this, [callback]() { callback(); }); },
+          // 每次判定前重扫 keymap 目录（按文件名排序 + KeyMap 顶层元数据）
+          [this]() { return AutoScriptCoordinator::scanScripts(getKeyMapPath()); },
+          AutoScriptCoordinator::Callbacks{
+              [this](const QString &serial) { return !qsc::IDeviceManage::getInstance().getDevice(serial).isNull(); },
+              [this](const QString &, const QString &scriptFile) { return getGameScript(scriptFile); },
+              [this](const QString &serial, const QString &, const QString &scriptText, const QString &) {
+                  auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
+                  if (device) {
+                      device->updateScript(scriptText);
+                  }
+                  applyScriptWindowUi(serial, scriptText);
+              },
+              [this](const QString &serial) {
+                  auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
+                  return device && device->isCurrentCustomKeymap();
+              },
+              [this](const QString &serial, bool enabled) {
+                  auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
+                  if (device) {
+                      device->setGameMapEnabled(enabled);
+                  }
+              },
+              [this](const QString &serial, const QString &scriptFile) { syncGameScriptUi(serial, scriptFile); },
+              [this](const QString &message) {
+                  qInfo() << message;
+                  outLog(message);
+              },
+          })
 {
     ui->setupUi(this);
     initUI();
@@ -136,7 +172,7 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
     connect(&qsc::IDeviceManage::getInstance(), &qsc::IDeviceManage::deviceDisconnected, this, &Dialog::onDeviceDisconnected);
 
     // 本地 CLI 服务：必须在 deviceConnected 之后创建，保证 Dialog 先拿到连接事件
-    m_cliController = new CliController(this, this);
+    m_cliController = new CliController(static_cast<CliUiAdapter *>(this), this);
     m_cliController->start();
 }
 
@@ -275,13 +311,7 @@ bool Dialog::isMobaScript(const QString &script)
     if (script.trimmed().isEmpty()) {
         return false;
     }
-
-    QJsonParseError jsonError;
-    const QJsonDocument jsonDoc = QJsonDocument::fromJson(script.toUtf8(), &jsonError);
-    if (QJsonParseError::NoError != jsonError.error) {
-        return false;
-    }
-    return jsonDoc.object().value(QStringLiteral("moba")).toBool(false);
+    return KeyMap::parse(script).keyMap.moba();
 }
 
 void Dialog::slotActivated(QSystemTrayIcon::ActivationReason reason)
@@ -404,14 +434,64 @@ void Dialog::on_startAdbdBtn_clicked()
 
 void Dialog::outLog(const QString &log, bool newLine)
 {
-    // avoid sub thread update ui
-    QString backLog = log;
-    QTimer::singleShot(0, this, [this, backLog, newLine]() {
-        ui->outEdit->append(backLog);
-        if (newLine) {
-            ui->outEdit->append("<br/>");
+    // 单批缓冲上限：正常使用不会触达；极端刷屏时丢弃新日志并提示，避免内存无限增长
+    const int kMaxPendingOutLogChars = 1024 * 1024;
+    bool needSchedule = false;
+    {
+        QMutexLocker locker(&m_outLogMutex);
+        const int extra = (m_pendingOutLogHasPart ? 1 : 0) + log.size() + (newLine ? 1 : 0);
+        if (m_pendingOutLogText.size() + extra > kMaxPendingOutLogChars) {
+            ++m_outLogDropped;
+        } else {
+            // 合并多次 append 调用为一次：不同调用之间用换行分隔；
+            // newLine 对应原先再 append 一次 "<br/>"，用额外空行表示
+            if (m_pendingOutLogHasPart) {
+                m_pendingOutLogText += QLatin1Char('\n');
+            }
+            m_pendingOutLogText += log;
+            m_pendingOutLogHasPart = true;
+            if (newLine) {
+                m_pendingOutLogText += QLatin1Char('\n');
+            }
         }
-    });
+        if (!m_outLogFlushScheduled) {
+            m_outLogFlushScheduled = true;
+            needSchedule = true;
+        }
+    }
+    if (needSchedule) {
+        // 任意线程调用都安全：统一投递一次事件到 GUI 线程批量刷新
+        QMetaObject::invokeMethod(this, "flushPendingOutLogs", Qt::QueuedConnection);
+    }
+}
+
+void Dialog::flushPendingOutLogs()
+{
+    QString batch;
+    bool hasBatch = false;
+    int dropped = 0;
+    {
+        QMutexLocker locker(&m_outLogMutex);
+        m_outLogFlushScheduled = false;
+        batch.swap(m_pendingOutLogText);
+        hasBatch = m_pendingOutLogHasPart;
+        m_pendingOutLogHasPart = false;
+        dropped = m_outLogDropped;
+        m_outLogDropped = 0;
+    }
+
+    if (dropped > 0) {
+        const QString marker = QStringLiteral("[outLog] %1 messages dropped (UI log buffer overflow)").arg(dropped);
+        if (!batch.isEmpty()) {
+            batch.prepend(marker + QLatin1Char('\n'));
+        } else {
+            batch = marker;
+            hasBatch = true;
+        }
+    }
+    if (hasBatch) {
+        ui->outEdit->append(batch);
+    }
 }
 
 bool Dialog::filterLog(const QString &log)
@@ -515,23 +595,8 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
         name = Config::getInstance().getTitle();
     }
     videoForm->setWindowTitle(name + "-" + serial);
-    videoForm->updateShowSize(size);
-
-    const bool isMoba = isMobaScript(getGameScript(ui->gameBox->currentText()));
-    if (isMoba) {
-        // 先应用/选择 MOBA 脚本再连接：窗口按短边 1080 打开
-        videoForm->resizeTo1080p();
-    }
-
-    bool deviceVer = size.height() > size.width();
-    QRect rc = Config::getInstance().getRect(serial);
-    bool rcVer = rc.height() > rc.width();
-    // same width/height rate
-    if (!isMoba && rc.isValid() && (deviceVer == rcVer)) {
-        // mark: resize is for fix setGeometry magneticwidget bug
-        videoForm->resize(rc.size());
-        videoForm->setGeometry(rc);
-    }
+    const WindowMode windowMode = isMobaScript(getGameScript(ui->gameBox->currentText())) ? WindowMode::ShortSide1080 : WindowMode::Normal;
+    videoForm->applyStartupGeometry(size, windowMode);
 
 #ifdef Q_OS_WIN32
     // windows是show太早可以看到resize的过程
@@ -543,7 +608,7 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
 
 void Dialog::onDeviceDisconnected(QString serial)
 {
-    m_autoScriptStates.remove(serial);
+    m_autoScriptCoordinator.removeDevice(serial);
     GroupController::instance().removeDevice(serial);
     auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
     QPointer<VideoForm> vf;
@@ -660,9 +725,6 @@ void Dialog::syncGameScriptUi(const QString &serial, const QString &scriptFile)
 
 void Dialog::applyScriptWindowUi(const QString &serial, const QString &script)
 {
-    if (!isMobaScript(script)) {
-        return;
-    }
     if (!m_videoForms.contains(serial)) {
         return;
     }
@@ -670,9 +732,8 @@ void Dialog::applyScriptWindowUi(const QString &serial, const QString &script)
     if (!vf) {
         return;
     }
-    // MOBA 模式：已打开的视频窗口改为短边 1080（保持设备宽高比）
-    vf->resizeTo1080p();
-    Config::getInstance().setRect(serial, vf->geometry());
+    // 只通知窗口模式：MOBA 脚本短边 1080，其它脚本恢复普通模式；几何与 rect 保存归 VideoForm
+    vf->setWindowMode(isMobaScript(script) ? WindowMode::ShortSide1080 : WindowMode::Normal);
 }
 
 void Dialog::on_refreshGameScriptBtn_clicked()
@@ -691,10 +752,7 @@ void Dialog::on_applyScriptBtn_clicked()
         return;
     }
 
-    AutoScriptState &state = m_autoScriptStates[curSerial];
-    state.scriptFile = ui->gameBox->currentText().trimmed();
-    state.autoEnabledGameMap = false;
-    ++state.foregroundGeneration;
+    m_autoScriptCoordinator.onScriptAppliedManually(curSerial, ui->gameBox->currentText().trimmed());
 
     device->updateScript(script);
     applyScriptWindowUi(curSerial, script);
@@ -829,9 +887,9 @@ void Dialog::on_useSingleModeCheck_clicked()
 void Dialog::on_serialBox_currentIndexChanged(const QString &arg1)
 {
     ui->userNameEdt->setText(Config::getInstance().getNickName(arg1));
-    const auto it = m_autoScriptStates.constFind(arg1);
-    if (it != m_autoScriptStates.constEnd() && !it->scriptFile.isEmpty()) {
-        syncGameScriptUi(arg1, it->scriptFile);
+    const QString currentScript = m_autoScriptCoordinator.currentScript(arg1);
+    if (!currentScript.isEmpty()) {
+        syncGameScriptUi(arg1, currentScript);
     }
 }
 
@@ -887,110 +945,7 @@ void Dialog::on_autoUpdatecheckBox_toggled(bool checked)
     }
 }
 
-QStringList Dialog::findScriptsForPackage(const QString &packageName) const
-{
-    QStringList result;
-    if (packageName.isEmpty()) {
-        return result;
-    }
-    QDir dir(getKeyMapPath());
-    if (!dir.exists()) {
-        return result;
-    }
-    const QFileInfoList list = dir.entryInfoList(QDir::Files | QDir::NoSymLinks, QDir::Name);
-    for (const QFileInfo &fileInfo : list) {
-        QFile file(fileInfo.absoluteFilePath());
-        if (!file.open(QIODevice::ReadOnly)) {
-            continue;
-        }
-        QJsonParseError jsonError;
-        const QJsonDocument jsonDoc = QJsonDocument::fromJson(file.readAll(), &jsonError);
-        file.close();
-        if (jsonError.error != QJsonParseError::NoError || !jsonDoc.isObject()) {
-            continue;
-        }
-        const QJsonValue packagesValue = jsonDoc.object().value(QStringLiteral("packages"));
-        bool matched = false;
-        if (packagesValue.isArray()) {
-            const QJsonArray packages = packagesValue.toArray();
-            for (const QJsonValue &item : packages) {
-                if (item.isString() && item.toString() == packageName) {
-                    matched = true;
-                    break;
-                }
-            }
-        } else if (packagesValue.isString()) {
-            matched = (packagesValue.toString() == packageName);
-        }
-        if (matched) {
-            result.append(fileInfo.fileName());
-        }
-    }
-    return result;
-}
-
 void Dialog::onForegroundPackageChanged(const QString &serial, const QString &packageName)
 {
-    AutoScriptState &state = m_autoScriptStates[serial];
-    state.foregroundPackage = packageName;
-    const quint64 generation = ++state.foregroundGeneration;
-    QTimer::singleShot(400, this, [this, serial, packageName, generation]() {
-        const auto it = m_autoScriptStates.find(serial);
-        if (it == m_autoScriptStates.end() || it->foregroundGeneration != generation) {
-            return;
-        }
-        applyAutoScript(serial, packageName);
-    });
-}
-
-void Dialog::applyAutoScript(const QString &serial, const QString &packageName)
-{
-    auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
-    if (!device) {
-        return;
-    }
-
-    AutoScriptState &state = m_autoScriptStates[serial];
-    const QStringList candidates = findScriptsForPackage(packageName);
-    QString scriptFile;
-    if (!candidates.isEmpty()) {
-        if (!state.scriptFile.isEmpty() && candidates.contains(state.scriptFile)) {
-            scriptFile = state.scriptFile;
-        } else {
-            scriptFile = candidates.first();
-        }
-    }
-
-    if (!scriptFile.isEmpty()) {
-        if (state.scriptFile != scriptFile) {
-            const QString script = getGameScript(scriptFile);
-            if (script.isEmpty()) {
-                return;
-            }
-            device->updateScript(script);
-            applyScriptWindowUi(serial, script);
-            state.scriptFile = scriptFile;
-            state.autoEnabledGameMap = false;
-            qInfo() << "auto switch script:" << scriptFile << "foreground:" << packageName;
-            outLog(QString("auto switch script: %1 (foreground: %2)").arg(scriptFile, packageName));
-        }
-        if (!device->isCurrentCustomKeymap()) {
-            device->setGameMapEnabled(true);
-            qInfo() << "auto enable custom keymap:" << scriptFile << "foreground:" << packageName;
-            outLog(QString("auto enable custom keymap: %1").arg(scriptFile));
-        }
-        state.autoEnabledGameMap = true;
-        syncGameScriptUi(serial, scriptFile);
-        return;
-    }
-
-    // 未匹配到映射脚本：离开游戏时关闭自动开启的自定义映射，保留已加载脚本以便回到游戏时直接启用
-    if (state.autoEnabledGameMap) {
-        if (device->isCurrentCustomKeymap()) {
-            device->setGameMapEnabled(false);
-            qInfo() << "auto disable custom keymap, foreground:" << packageName;
-            outLog(QString("auto disable custom keymap (foreground: %1)").arg(packageName));
-        }
-        state.autoEnabledGameMap = false;
-    }
+    m_autoScriptCoordinator.onForegroundPackageChanged(serial, packageName);
 }

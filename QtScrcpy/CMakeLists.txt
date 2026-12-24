@@ -123,6 +123,12 @@ set(QC_UI_SOURCES
     ui/videoform.h
     ui/videoform.cpp
     ui/videoform.ui
+    ui/maskwidget.h
+    ui/maskwidget.cpp
+    ui/windowgeometry.h
+    ui/windowgeometry.cpp
+    ui/autoscriptcoordinator.h
+    ui/autoscriptcoordinator.cpp
     ui/dialog.cpp
     ui/dialog.h
     ui/dialog.ui
@@ -141,14 +147,19 @@ source_group(groupcontroller FILES ${QC_GROUP_CONTROLLER})
 # cli（内嵌在主程序里的本地 IPC 服务端）
 set(QC_CLI_SOURCES
     cli/clidef.h
-    cli/clistate.h
-    cli/clistate.cpp
+    cli/clicommands.h
+    cli/clicommands.cpp
+    cli/cliseams.h
+    cli/cliuiadapter.h
+    cli/deviceruntime.h
+    cli/deviceruntime.cpp
     cli/logbus.h
     cli/logbus.cpp
     cli/cliserver.h
     cli/cliserver.cpp
     cli/clicontroller.h
     cli/clicontroller.cpp
+    cli/cliadapters.cpp
 )
 source_group(cli FILES ${QC_CLI_SOURCES})
 
@@ -250,6 +261,11 @@ target_include_directories(${PROJECT_NAME} PRIVATE uibase)
 target_include_directories(${PROJECT_NAME} PRIVATE ui)
 target_include_directories(${PROJECT_NAME} PRIVATE render)
 target_include_directories(${PROJECT_NAME} PRIVATE cli)
+# MaskWidget（UI 侧遮罩层）只读访问已解析的 KeyMap
+target_include_directories(${PROJECT_NAME} PRIVATE
+    QtScrcpyCore/src/device/controller/inputconvert/keymap
+    QtScrcpyCore/src/device/android
+)
 
 # output dir
 # https://cmake.org/cmake/help/latest/prop_gbl/GENERATOR_IS_MULTI_CONFIG.html
@@ -268,7 +284,7 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 # qtscrcpy-cli：独立的命令行客户端（控制台子系统，通过本地 IPC 查询/控制主程序）
 #
 
-add_executable(qtscrcpy-cli cli/client/main.cpp)
+add_executable(qtscrcpy-cli cli/client/main.cpp cli/clicommands.cpp)
 target_include_directories(qtscrcpy-cli PRIVATE cli)
 # QLocalSocket 属于 Qt Network 模块
 target_link_libraries(qtscrcpy-cli PRIVATE Qt${QT_VERSION_MAJOR}::Network)
@@ -366,3 +382,216 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt${QT_VERSION_MAJOR}::Multimedia
     QtScrcpyCore
 )
+
+#
+# 单元测试：帧引用生命周期与 YUV 行拷贝逻辑
+#
+find_package(Qt${QT_VERSION_MAJOR} QUIET COMPONENTS Test)
+if(TARGET Qt${QT_VERSION_MAJOR}::Test)
+    add_executable(qtscrcpy-tests tests/tst_videoframe.cpp)
+    target_include_directories(qtscrcpy-tests PRIVATE
+        render
+        QtScrcpyCore/include
+        QtScrcpyCore/src/device/decoder
+        QtScrcpyCore/src/third_party/ffmpeg/include
+    )
+    if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+        target_link_directories(qtscrcpy-tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/QtScrcpyCore/src/third_party/ffmpeg/lib/${QC_CPU_ARCH}
+        )
+        target_link_libraries(qtscrcpy-tests PRIVATE avformat avcodec avutil swscale)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        target_link_directories(qtscrcpy-tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/QtScrcpyCore/src/third_party/ffmpeg/lib
+        )
+        target_link_libraries(qtscrcpy-tests PRIVATE avformat.58 avcodec.58 avutil.56 swscale.5)
+    else()
+        target_link_directories(qtscrcpy-tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/QtScrcpyCore/src/third_party/ffmpeg/lib
+        )
+        target_link_libraries(qtscrcpy-tests PRIVATE avformat avcodec avutil swscale)
+    endif()
+    target_link_libraries(qtscrcpy-tests PRIVATE
+        QtScrcpyCore
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    enable_testing()
+    add_test(NAME qtscrcpy-tests COMMAND qtscrcpy-tests)
+
+    #
+    # 单元测试：KeyMap 解析与查询模块
+    #
+    add_executable(qtscrcpy-keymap-tests tests/tst_keymap.cpp)
+    target_include_directories(qtscrcpy-keymap-tests PRIVATE
+        QtScrcpyCore/include
+        QtScrcpyCore/src/device/android
+        QtScrcpyCore/src/device/controller/inputconvert/keymap
+    )
+    target_compile_definitions(qtscrcpy-keymap-tests PRIVATE
+        QSCRCPY_KEYMAP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../keymap"
+    )
+    target_link_libraries(qtscrcpy-keymap-tests PRIVATE
+        QtScrcpyCore
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-keymap-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-keymap-tests COMMAND qtscrcpy-keymap-tests)
+
+    #
+    # 单元测试：触摸注入模块（TouchManager + TouchSink，无 Controller/GUI 依赖）
+    #
+    add_executable(qtscrcpy-touch-tests tests/tst_touchinjection.cpp)
+    target_include_directories(qtscrcpy-touch-tests PRIVATE
+        QtScrcpyCore/include
+        QtScrcpyCore/src/device/android
+        QtScrcpyCore/src/device/controller/inputconvert
+    )
+    target_link_libraries(qtscrcpy-touch-tests PRIVATE
+        QtScrcpyCore
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-touch-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-touch-tests COMMAND qtscrcpy-touch-tests)
+
+    #
+    # 单元测试：CLI 命令/协议明细表（解析、请求组装、服务端校验、与 UI 适配器解耦）
+    #
+    add_executable(qtscrcpy-cli-tests
+        tests/tst_clicommands.cpp
+        cli/clicommands.cpp
+    )
+    target_include_directories(qtscrcpy-cli-tests PRIVATE
+        cli
+        QtScrcpyCore/include
+    )
+    target_compile_definitions(qtscrcpy-cli-tests PRIVATE
+        QSCRCPY_CLI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/cli"
+    )
+    target_link_libraries(qtscrcpy-cli-tests PRIVATE
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-cli-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-cli-tests COMMAND qtscrcpy-cli-tests)
+
+    #
+    # 单元测试：CliController 状态机（注入 fake transport/adb/device/log seam，QtCore-only）
+    #
+    add_executable(qtscrcpy-cli-controller-tests
+        tests/tst_clicontroller.cpp
+        cli/clicontroller.h
+        cli/clicontroller.cpp
+        cli/cliseams.h
+        cli/deviceruntime.h
+        cli/deviceruntime.cpp
+        cli/clicommands.cpp
+    )
+    target_include_directories(qtscrcpy-cli-controller-tests PRIVATE
+        cli
+        QtScrcpyCore/include
+    )
+    target_link_libraries(qtscrcpy-cli-controller-tests PRIVATE
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-cli-controller-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-cli-controller-tests COMMAND qtscrcpy-cli-controller-tests)
+
+    #
+    # 单元测试：AttackGesture 深模块（连点/普攻/暂停与统一释放语义）
+    #
+    add_executable(qtscrcpy-attack-tests
+        tests/tst_attackgesture.cpp
+        QtScrcpyCore/src/device/controller/inputconvert/game/attackgesture.cpp
+        QtScrcpyCore/src/device/controller/inputconvert/touchmanager.cpp
+    )
+    target_include_directories(qtscrcpy-attack-tests PRIVATE
+        QtScrcpyCore/src/device/android
+        QtScrcpyCore/src/device/controller/inputconvert
+        QtScrcpyCore/src/device/controller/inputconvert/game
+    )
+    target_link_libraries(qtscrcpy-attack-tests PRIVATE
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-attack-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-attack-tests COMMAND qtscrcpy-attack-tests)
+
+    #
+    # 单元测试：CursorState + mouseprotocol（光标状态、协议编码、前台包名行解析）
+    #
+    add_executable(qtscrcpy-cursor-tests
+        tests/tst_cursorstate.cpp
+        QtScrcpyCore/src/device/mouse/cursorstate.cpp
+        QtScrcpyCore/src/device/mouse/mouseprotocol.cpp
+    )
+    target_include_directories(qtscrcpy-cursor-tests PRIVATE
+        QtScrcpyCore/src/device/mouse
+    )
+    target_link_libraries(qtscrcpy-cursor-tests PRIVATE
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-cursor-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-cursor-tests COMMAND qtscrcpy-cursor-tests)
+
+    #
+    # 单元测试：窗口几何纯函数（WindowGeometry / WindowMode）
+    #
+    add_executable(qtscrcpy-windowgeometry-tests
+        tests/tst_windowgeometry.cpp
+        ui/windowgeometry.cpp
+    )
+    target_include_directories(qtscrcpy-windowgeometry-tests PRIVATE
+        ui
+    )
+    target_link_libraries(qtscrcpy-windowgeometry-tests PRIVATE
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-windowgeometry-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-windowgeometry-tests COMMAND qtscrcpy-windowgeometry-tests)
+
+    #
+    # 单元测试：AutoScriptCoordinator（防抖/generation/候选保持/自动开关映射，无 QWidget 依赖）
+    #
+    add_executable(qtscrcpy-autoscript-tests
+        tests/tst_autoscript.cpp
+        ui/autoscriptcoordinator.cpp
+    )
+    target_include_directories(qtscrcpy-autoscript-tests PRIVATE
+        ui
+        QtScrcpyCore/include
+        QtScrcpyCore/src/device/android
+        QtScrcpyCore/src/device/controller/inputconvert/keymap
+    )
+    target_link_libraries(qtscrcpy-autoscript-tests PRIVATE
+        QtScrcpyCore
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-autoscript-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-autoscript-tests COMMAND qtscrcpy-autoscript-tests)
+endif()

@@ -1,10 +1,12 @@
 #ifndef VIDEOFORM_H
 #define VIDEOFORM_H
 
+#include <QByteArray>
 #include <QPointer>
 #include <QWidget>
 
 #include "../QtScrcpyCore/include/QtScrcpyCore.h"
+#include "windowgeometry.h"
 
 namespace Ui
 {
@@ -15,6 +17,7 @@ class ToolForm;
 class FileHandler;
 class QYUVOpenGLWidget;
 class QLabel;
+class MaskWidget;
 class VideoForm : public QWidget, public qsc::DeviceObserver
 {
     Q_OBJECT
@@ -24,8 +27,12 @@ public:
 
     void staysOnTop(bool top = true);
     void updateShowSize(const QSize &newSize);
-    void resizeTo1080p();
-    void updateRender(int width, int height, uint8_t* dataY, uint8_t* dataU, uint8_t* dataV, int linesizeY, int linesizeU, int linesizeV);
+    // 连接时统一入口：应用设备帧尺寸、窗口模式与上次保存的窗口矩形
+    void applyStartupGeometry(const QSize &frameSize, WindowMode mode);
+    // 切换窗口模式（幂等）：Normal / ShortSide1080，切换时按当前帧尺寸重算窗口
+    void setWindowMode(WindowMode mode);
+    WindowMode windowMode() const;
+    void updateRender(const qsc::VideoFrame &frame);
     void setSerial(const QString& serial);
     QRect getGrabCursorRect();
     const QSize &frameSize();
@@ -36,13 +43,15 @@ public:
     void switchMaximumWindow();
     quint32 fps() const;
 
+    // 切换 keymap 遮罩层（首次调用时创建，之后隐藏/显示切换）
+    void toggleMask();
+
     bool isHost();
 signals:
     void winMouseMove(int dx, int dy, DWORD buttons);
 
 private:
-    void onFrame(int width, int height, uint8_t* dataY, uint8_t* dataU, uint8_t* dataV,
-                 int linesizeY, int linesizeU, int linesizeV) override;
+    void onFrame(const qsc::VideoFrame &frame) override;
     void updateFPS(quint32 fps) override;
     void grabCursor(bool grab) override;
 
@@ -52,8 +61,14 @@ private:
 
     void showToolForm(bool show = true);
     void moveCenter();
+    // 按当前帧尺寸与窗口模式重算显示区并应用（含全屏/最大化退出、皮肤边框与最小/最大尺寸约束）
+    void applyDisplaySize(bool vertical, bool clearSizeConstraints);
+    // 窗口矩形持久化唯一出口
+    void saveWindowRect();
     void installShortcut();
     QRect getScreenRect();
+    // 键位脚本被替换/转换器销毁时丢弃遮罩层，避免持有失效的 keymap 指针
+    void invalidateMask();
 
 protected:
     void mousePressEvent(QMouseEvent *event) override;
@@ -81,6 +96,7 @@ private:
     QPointer<QWidget> m_loadingWidget;
     QPointer<QYUVOpenGLWidget> m_videoWidget;
     QPointer<QLabel> m_fpsLabel;
+    QPointer<MaskWidget> m_maskWidget;
 
     //inside member
     QSize m_frameSize;
@@ -88,10 +104,13 @@ private:
     QPoint m_dragPosition;
     float m_widthHeightRatio = 0.5f;
     bool m_skin = true;
-    bool m_force1080p = false; // MOBA 模式下窗口短边固定为 1080
+    WindowMode m_windowMode = WindowMode::Normal; // MOBA 模式下窗口短边固定为 1080
     QPoint m_fullScreenBeforePos;
     QString m_serial;
     quint32 m_fps = 0;
+
+    // WM_INPUT 复用固定缓冲区（构造时按 sizeof(RAWINPUT) 初始化一次），避免每次鼠标移动分配内存
+    QByteArray m_rawInputBuffer;
 
     bool nativeEvent(const QByteArray &eventType, void *message, long *result);
 

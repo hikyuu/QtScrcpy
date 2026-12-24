@@ -136,6 +136,8 @@ int main(int argc, char *argv[])
 #if defined(Q_OS_WIN32) || defined(Q_OS_OSX)
     MouseTap::getInstance()->quitMouseEventTap();
 #endif
+    // 正常退出前把异步日志队列全部落盘并停止写线程
+    LogBus::instance().shutdown();
     return ret;
 }
 

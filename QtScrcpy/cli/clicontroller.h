@@ -4,44 +4,46 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
-#include <QMap>
 #include <QObject>
-#include <QPointer>
 #include <QSize>
 #include <QStringList>
 #include <QTimer>
 #include <QVector>
 
-#include "../QtScrcpyCore/include/adbprocess.h"
+#include "clicommands.h"
+#include "cliseams.h"
 
-class Dialog;
-class CliServer;
-class QLocalSocket;
+class CliUiAdapter;
 
-// CLI 业务逻辑：解析命令、调 adb / 设备管理、组装 JSON 响应。
-// 所有槽都在主线程执行。
-class CliController : public QObject
+// CLI 业务逻辑：按 clicommands 明细表路由命令、校验参数、调 adb / 设备管理、组装 JSON 响应。
+// 所有槽都在主线程执行。与具体 UI / 传输 / 设备 / 日志实现解耦：
+// - 生产环境：CliController(ui, parent) 内部创建 CliServer / AdbProcess / IDeviceManage / LogBus 适配器；
+// - 测试：CliController(deps, ui, parent) 注入 fake 接口，可在 QtCore-only 单测里驱动。
+class CliController : public QObject,
+                      private cli::CliTransportListener,
+                      private cli::CliAdbListener,
+                      private cli::CliDeviceListener,
+                      private cli::CliLogListener
 {
     Q_OBJECT
 public:
-    explicit CliController(Dialog *dialog, QObject *parent = nullptr);
+    // 生产构造（定义在 cli/cliadapters.cpp）
+    explicit CliController(CliUiAdapter *ui, QObject *parent = nullptr);
+    // 测试 / 注入构造
+    CliController(const cli::CliControllerDeps &deps, CliUiAdapter *ui, QObject *parent = nullptr);
     virtual ~CliController();
 
     bool start();
 
-private slots:
-    void onRequest(QLocalSocket *socket, int id, const QString &cmd, const QJsonObject &args);
-    void onAdbResult(qsc::AdbProcess::ADB_EXEC_RESULT result);
-    void onLogAdded(const QString &time, const QString &level, const QString &msg);
-    void onDeviceConnected(bool success, const QString &serial, const QString &deviceName, const QSize &size);
-    void onDeviceDisconnected(QString serial);
-    void onAdbTimeout();
-    void flushPendingLogs();
+    // 纯逻辑辅助（便于单测直接调用）
+    static QJsonArray parseAdbDevices(const QString &stdOut);
+    QJsonArray collectDevices(const QJsonArray &adbDevices, const QString &filter = QString()) const;
+    QJsonObject buildStreamObject(const QString &serial) const;
 
 private:
     struct AdbRequest
     {
-        QPointer<QLocalSocket> socket;
+        cli::CliClientId client = cli::kInvalidClientId;
         int id = -1;
         QString cmd;
         QJsonObject args;
@@ -53,18 +55,32 @@ private:
 
     struct StartRequest
     {
-        QPointer<QLocalSocket> socket;
+        cli::CliClientId client = cli::kInvalidClientId;
         int id = -1;
+        QString cmd;
         QString serial;
     };
 
+    void initWithDeps(const cli::CliControllerDeps &deps);
+
+    // 注入接口的事件回调（私有继承自对应 Listener 接口）
+    void onTransportRequest(cli::CliClientId client, int id, const QString &cmd,
+                            const QJsonObject &args) override;
+    void onTransportSubscribersChanged(bool hasSubscribers) override;
+    void onAdbResult(cli::CliAdbResult result) override;
+    void onDeviceConnected(bool success, const QString &serial, const QString &deviceName,
+                           const QSize &size) override;
+    void onDeviceDisconnected(const QString &serial) override;
+    void onLogAdded(const QString &time, const QString &level, const QString &msg) override;
+
     // 命令处理
-    void handlePing(QLocalSocket *socket, int id, const QJsonObject &args);
-    void handleDevices(QLocalSocket *socket, int id, const QString &cmd, const QJsonObject &args);
-    void handleLog(QLocalSocket *socket, int id, const QJsonObject &args);
-    void handleStart(QLocalSocket *socket, int id, const QJsonObject &args);
-    void handleStop(QLocalSocket *socket, int id, const QJsonObject &args);
-    void handleAdb(QLocalSocket *socket, int id, const QString &cmd, const QJsonObject &args);
+    void handlePing(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args);
+    void handleDevices(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args);
+    void handleLog(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args);
+    void handleStart(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args);
+    void handleStop(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args);
+    void handleAdb(cli::CliClientId client, int id, cli::Handler handler, const QString &cmd,
+                   const QJsonObject &args);
 
     // adb 串行队列
     void enqueueAdb(const AdbRequest &request);
@@ -72,29 +88,30 @@ private:
     void finishCurrentAdb(const QJsonObject &data, const QString &error);
 
     // 数据组装
-    QJsonArray parseAdbDevices(const QString &stdOut) const;
     QJsonObject buildDeviceObject(const QString &serial, const QJsonObject &adbInfo) const;
-    QJsonObject buildStreamObject(const QString &serial) const;
-    QJsonArray collectDevices(const QJsonArray &adbDevices, const QString &filter = QString()) const;
-
     static QString adbStateOf(const QJsonObject &adbInfo);
 
-    Dialog *m_dialog;
-    CliServer *m_server;
-    qsc::AdbProcess m_adb;
+    void onAdbTimeout();
+    void flushPendingLogs();
+
+    CliUiAdapter *m_ui = nullptr;
+    cli::CliTransport *m_transport = nullptr;
+    cli::CliAdbExecutor *m_adb = nullptr;
+    cli::CliDeviceGateway *m_devices = nullptr;
+    cli::CliLogTail *m_logTail = nullptr;
+    cli::CliConfigSource *m_config = nullptr;
+    int m_adbTimeoutMs = cli::kRequestTimeoutMs;
+
     QList<AdbRequest> m_adbQueue;
     AdbRequest m_currentAdb;
-    bool m_adbBusy;
+    bool m_adbBusy = false;
     QTimer m_adbTimer;
 
-    QMap<QString, QString> m_streamStates; // serial -> connecting / streaming
-    QMap<QString, QSize> m_streamSizes;
-    QMap<QString, quint32> m_streamBitRates;
     QList<StartRequest> m_startRequests;
 
     // 日志推送先入队，由事件循环统一下发，避开日志回调路径里的 socket 写入
     QVector<QJsonObject> m_pendingLogs;
-    bool m_logFlushScheduled;
+    bool m_logFlushScheduled = false;
 };
 
 #endif // CLICONTROLLER_H

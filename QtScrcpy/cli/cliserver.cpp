@@ -6,9 +6,10 @@
 #include <QLocalSocket>
 #include <QPointer>
 
+#include "clicommands.h"
 #include "clidef.h"
 
-CliServer::CliServer(QObject *parent) : QObject(parent), m_server(nullptr), m_pushing(false)
+CliServer::CliServer(QObject *parent) : QObject(parent), m_server(nullptr), m_pushing(false), m_hasSubscribers(false)
 {
 }
 
@@ -26,6 +27,20 @@ bool CliServer::isAlive(QLocalSocket *socket) const
 {
     // 只查表不解引用，即使 socket 已析构也能安全返回 false
     return socket && m_buffers.contains(socket);
+}
+
+bool CliServer::hasSubscribers() const
+{
+    return !m_subscribers.isEmpty();
+}
+
+void CliServer::updateSubscribersState()
+{
+    const bool has = !m_subscribers.isEmpty();
+    if (has != m_hasSubscribers) {
+        m_hasSubscribers = has;
+        emit subscribersChanged(has);
+    }
 }
 
 bool CliServer::start()
@@ -63,6 +78,7 @@ void CliServer::stop()
     m_server = nullptr;
     m_buffers.clear();
     m_subscribers.clear();
+    updateSubscribersState();
 }
 
 void CliServer::onNewConnection()
@@ -82,6 +98,7 @@ void CliServer::onNewConnection()
         connect(socket, &QObject::destroyed, this, [this, socket]() {
             m_buffers.remove(socket);
             m_subscribers.remove(socket);
+            updateSubscribersState();
         });
     }
 }
@@ -118,9 +135,17 @@ void CliServer::onReadyRead()
         }
 
         const QJsonObject obj = doc.object();
-        const int id = obj.value("id").toInt(-1);
-        const QString cmd = obj.value("cmd").toString();
-        const QJsonObject args = obj.value("args").toObject();
+        const int id = obj.value(cli::key::Id).toInt(-1);
+        const QString cmd = obj.value(cli::key::Cmd).toString();
+
+        // 客户端与服务端协议版本不一致时直接回错误，避免静默错位
+        QString versionError;
+        if (!cli::validateProtocolVersion(obj, versionError)) {
+            sendError(socket, id, cmd, versionError);
+            continue;
+        }
+
+        const QJsonObject args = obj.value(cli::key::Args).toObject();
         if (cmd.isEmpty()) {
             sendError(socket, id, cmd, "missing field: cmd");
             continue;
@@ -147,6 +172,7 @@ void CliServer::dropClient(QLocalSocket *socket)
     }
     m_buffers.remove(socket);
     m_subscribers.remove(socket);
+    updateSubscribersState();
     socket->deleteLater();
 }
 
@@ -167,11 +193,11 @@ void CliServer::sendError(QLocalSocket *socket, int id, const QString &cmd, cons
         return;
     }
     QJsonObject obj;
-    obj.insert("v", cli::kProtocolVersion);
-    obj.insert("id", id);
-    obj.insert("ok", false);
-    obj.insert("cmd", cmd);
-    obj.insert("error", error);
+    obj.insert(cli::key::Version, cli::kProtocolVersion);
+    obj.insert(cli::key::Id, id);
+    obj.insert(cli::key::Ok, false);
+    obj.insert(cli::key::Cmd, cmd);
+    obj.insert(cli::key::Error, error);
     writeObject(socket, obj);
 }
 
@@ -181,11 +207,11 @@ void CliServer::reply(QLocalSocket *socket, int id, const QString &cmd, const QJ
         return;
     }
     QJsonObject obj;
-    obj.insert("v", cli::kProtocolVersion);
-    obj.insert("id", id);
-    obj.insert("ok", true);
-    obj.insert("cmd", cmd);
-    obj.insert("data", data);
+    obj.insert(cli::key::Version, cli::kProtocolVersion);
+    obj.insert(cli::key::Id, id);
+    obj.insert(cli::key::Ok, true);
+    obj.insert(cli::key::Cmd, cmd);
+    obj.insert(cli::key::Data, data);
     writeObject(socket, obj);
 }
 
@@ -202,10 +228,10 @@ void CliServer::pushEvent(const QString &event, const QJsonObject &data)
     m_pushing = true;
 
     QJsonObject obj;
-    obj.insert("v", cli::kProtocolVersion);
-    obj.insert("event", event);
-    obj.insert("ok", true);
-    obj.insert("data", data);
+    obj.insert(cli::key::Version, cli::kProtocolVersion);
+    obj.insert(cli::key::Event, event);
+    obj.insert(cli::key::Ok, true);
+    obj.insert(cli::key::Data, data);
 
     const QSet<QLocalSocket *> subscribers = m_subscribers;
     for (QLocalSocket *socket : subscribers) {
@@ -217,16 +243,19 @@ void CliServer::pushEvent(const QString &event, const QJsonObject &data)
     }
 
     m_pushing = false;
+    updateSubscribersState();
 }
 
 void CliServer::subscribeEvent(QLocalSocket *socket)
 {
     if (isAlive(socket)) {
         m_subscribers.insert(socket);
+        updateSubscribersState();
     }
 }
 
 void CliServer::unsubscribeEvent(QLocalSocket *socket)
 {
     m_subscribers.remove(socket);
+    updateSubscribersState();
 }
