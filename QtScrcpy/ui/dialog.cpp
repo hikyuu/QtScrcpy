@@ -23,6 +23,11 @@
 
 QString s_keyMapPath = "";
 
+namespace {
+const int kMaxConnectAttempts = 5;
+const int kConnectRetryDelayMs = 1000;
+}
+
 const QString &getKeyMapPath()
 {
     if (s_keyMapPath.isEmpty()) {
@@ -90,65 +95,7 @@ Dialog::Dialog(QWidget *parent)
         m_autoUpdatetimer.start(5000);
     }
 
-    connect(&m_adb, &qsc::AdbProcess::adbProcessResult, this, [this](qsc::AdbProcess::ADB_EXEC_RESULT processResult) {
-        QString log = "";
-        bool newLine = true;
-        QStringList args = m_adb.arguments();
-
-        switch (processResult) {
-        case qsc::AdbProcess::AER_ERROR_START:
-            break;
-        case qsc::AdbProcess::AER_SUCCESS_START:
-            log = "adb run";
-            newLine = false;
-            break;
-        case qsc::AdbProcess::AER_ERROR_EXEC:
-            //log = m_adb.getErrorOut();
-            if (args.contains("ifconfig") && args.contains("wlan0")) {
-                getIPbyIp();
-            }
-            break;
-        case qsc::AdbProcess::AER_ERROR_MISSING_BINARY:
-            log = "adb not found";
-            break;
-        case qsc::AdbProcess::AER_SUCCESS_EXEC:
-            //log = m_adb.getStdOut();
-            if (args.contains("devices")) {
-                QStringList devices = m_adb.getDevicesSerialFromStdOut();
-                ui->serialBox->clear();
-                ui->connectedPhoneList->clear();
-                for (auto &item : devices) {
-                    ui->serialBox->addItem(item);
-                    ui->connectedPhoneList->addItem(Config::getInstance().getNickName(item) + "-" + item);
-                }
-            } else if (args.contains("show") && args.contains("wlan0")) {
-                QString ip = m_adb.getDeviceIPFromStdOut();
-                if (ip.isEmpty()) {
-                    log = "ip not find, connect to wifi?";
-                    break;
-                }
-                ui->deviceIpEdt->setText(ip);
-            } else if (args.contains("ifconfig") && args.contains("wlan0")) {
-                QString ip = m_adb.getDeviceIPFromStdOut();
-                if (ip.isEmpty()) {
-                    log = "ip not find, connect to wifi?";
-                    break;
-                }
-                ui->deviceIpEdt->setText(ip);
-            } else if (args.contains("ip -o a")) {
-                QString ip = m_adb.getDeviceIPByIpFromStdOut();
-                if (ip.isEmpty()) {
-                    log = "ip not find, connect to wifi?";
-                    break;
-                }
-                ui->deviceIpEdt->setText(ip);
-            }
-            break;
-        }
-        if (!log.isEmpty()) {
-            outLog(log, newLine);
-        }
-    });
+    connect(&m_adb, &qsc::AdbProcess::adbProcessResult, this, &Dialog::handleAdbResult);
 
     m_hideIcon = new QSystemTrayIcon(this);
     m_hideIcon->setIcon(QIcon(":/image/tray/logo.png"));
@@ -280,15 +227,6 @@ void Dialog::execAdbCmd()
 #endif
 }
 
-void Dialog::delayMs(int ms)
-{
-    QTime dieTime = QTime::currentTime().addMSecs(ms);
-
-    while (QTime::currentTime() < dieTime) {
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
-    }
-}
-
 QString Dialog::getGameScript(const QString &fileName)
 {
     if (fileName.isEmpty()) {
@@ -338,6 +276,389 @@ void Dialog::closeEvent(QCloseEvent *event)
                                 3000);
     }
     event->ignore();
+}
+
+bool Dialog::isWirelessSerial(const QString &serial)
+{
+    static const QRegExp regIP(QStringLiteral("\\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\:([0-9]|[1-9]\\d|[1-9]\\d{2}|[1-9]\\d{3}|[1-5]\\d{4}|6[0-4]\\d{3}|65[0-4]\\d{2}|655[0-2]\\d|6553[0-5])\\b"));
+    if (regIP.exactMatch(serial)) {
+        return true;
+    }
+    // Android 11+ 无线调试可能以 mDNS 服务名作为 adb 序列号
+    return serial.contains(QStringLiteral("_adb-tls-connect._tcp"), Qt::CaseInsensitive)
+            || serial.contains(QStringLiteral("_adb-tls-pairing._tcp"), Qt::CaseInsensitive);
+}
+
+bool Dialog::isAdbConnectSuccess(qsc::AdbProcess::ADB_EXEC_RESULT processResult, const QString &stdOut)
+{
+    if (qsc::AdbProcess::AER_SUCCESS_EXEC != processResult) {
+        return false;
+    }
+    const QString out = stdOut.trimmed();
+    if (out.contains(QStringLiteral("failed"), Qt::CaseInsensitive)
+        || out.contains(QStringLiteral("cannot"), Qt::CaseInsensitive)
+        || out.contains(QStringLiteral("unable"), Qt::CaseInsensitive)
+        || out.contains(QStringLiteral("error"), Qt::CaseInsensitive)) {
+        return false;
+    }
+    return out.contains(QStringLiteral("connected to"), Qt::CaseInsensitive);
+}
+
+void Dialog::updateDeviceListFromStdOut()
+{
+    const QStringList devices = m_adb.getDevicesSerialFromStdOut();
+    ui->serialBox->clear();
+    ui->connectedPhoneList->clear();
+    for (const QString &item : devices) {
+        ui->serialBox->addItem(item);
+        ui->connectedPhoneList->addItem(Config::getInstance().getNickName(item) + "-" + item);
+    }
+}
+
+QString Dialog::buildWirelessAddress(const QString &ip) const
+{
+    QString addr = ip.trimmed();
+    if (!ui->devicePortEdt->text().isEmpty()) {
+        addr += ":";
+        addr += ui->devicePortEdt->text().trimmed();
+    } else if (!ui->devicePortEdt->placeholderText().isEmpty()) {
+        addr += ":";
+        addr += ui->devicePortEdt->placeholderText().trimmed();
+    } else {
+        return QString();
+    }
+    return addr;
+}
+
+void Dialog::beginManagedSequence(AdbSequenceKind kind, const QString &serial)
+{
+    ++m_sequenceId;
+    m_sequenceKind = kind;
+    m_sequenceStage = AdbSequenceStage::Idle;
+    m_sequenceSerial = serial;
+    m_sequenceAddress.clear();
+    m_connectAttempts = 0;
+    if (m_autoUpdatetimer.isActive()) {
+        m_autoUpdatetimer.stop();
+    }
+}
+
+void Dialog::finishManagedSequence()
+{
+    const bool wasActive = m_sequenceKind != AdbSequenceKind::None;
+    m_sequenceKind = AdbSequenceKind::None;
+    m_sequenceStage = AdbSequenceStage::Idle;
+    m_sequenceSerial.clear();
+    m_sequenceAddress.clear();
+    m_connectAttempts = 0;
+    ++m_sequenceId;
+    if (wasActive && ui->autoUpdatecheckBox->isChecked() && !m_autoUpdatetimer.isActive()) {
+        m_autoUpdatetimer.start(5000);
+    }
+}
+
+void Dialog::startOneClickConnect(bool wifi)
+{
+    if (checkAdbRun()) {
+        return;
+    }
+    on_stopAllServerBtn_clicked();
+    beginManagedSequence(wifi ? AdbSequenceKind::OneClickWifi : AdbSequenceKind::OneClickUsb);
+    m_sequenceStage = AdbSequenceStage::RefreshForUsb;
+    outLog("update devices...", false);
+    scheduleSequenceStep();
+}
+
+void Dialog::startWirelessConnectSequence(const QString &addr, bool forOneClickWifi)
+{
+    if (!forOneClickWifi) {
+        beginManagedSequence(AdbSequenceKind::ManualConnect);
+    }
+    m_sequenceAddress = addr;
+    m_connectAttempts = 0;
+    outLog("wireless connect...", false);
+    m_sequenceStage = AdbSequenceStage::ConnectProbe;
+    scheduleSequenceStep();
+}
+
+void Dialog::handleAdbResult(qsc::AdbProcess::ADB_EXEC_RESULT processResult)
+{
+    const QStringList args = m_adb.arguments();
+
+    switch (processResult) {
+    case qsc::AdbProcess::AER_ERROR_START:
+        break;
+    case qsc::AdbProcess::AER_SUCCESS_START:
+        outLog("adb run", false);
+        break;
+    case qsc::AdbProcess::AER_ERROR_MISSING_BINARY:
+        outLog("adb not found");
+        break;
+    case qsc::AdbProcess::AER_ERROR_EXEC:
+        break;
+    case qsc::AdbProcess::AER_SUCCESS_EXEC:
+        if (args.contains("devices")) {
+            updateDeviceListFromStdOut();
+        }
+        break;
+    }
+
+    if (m_sequenceKind != AdbSequenceKind::None) {
+        advanceManagedSequence(processResult);
+        return;
+    }
+
+    // 非状态机命令（刷新按钮、adb 命令透传等）的兼容处理
+    const bool success = (qsc::AdbProcess::AER_SUCCESS_EXEC == processResult);
+    if (success && args.contains("ip") && args.contains("-4") && args.contains("addr")) {
+        const QString ip = m_adb.getDeviceIPByIpFromStdOut();
+        if (ip.isEmpty()) {
+            outLog("ip not find, connect to wifi?");
+        } else {
+            ui->deviceIpEdt->setText(ip);
+        }
+    } else if (success && args.contains("ifconfig") && args.contains("wlan0")) {
+        const QString ip = m_adb.getDeviceIPFromStdOut();
+        if (ip.isEmpty()) {
+            outLog("ip not find, connect to wifi?");
+        } else {
+            ui->deviceIpEdt->setText(ip);
+        }
+    } else if (success && args.contains("show") && args.contains("wlan0")) {
+        const QString ip = m_adb.getDeviceIPFromStdOut();
+        if (ip.isEmpty()) {
+            outLog("ip not find, connect to wifi?");
+        } else {
+            ui->deviceIpEdt->setText(ip);
+        }
+    } else if (success && (args.contains("connect") || args.contains("disconnect"))) {
+        // 连接/断开成功后自动刷新设备列表
+        if (!args.contains("connect")
+            || isAdbConnectSuccess(processResult, m_adb.getStdOut() + m_adb.getErrorOut())) {
+            QTimer::singleShot(0, this, [this]() {
+                if (m_sequenceKind == AdbSequenceKind::None && !m_adb.isRunning()) {
+                    on_updateDevice_clicked();
+                }
+            });
+        }
+    } else if (qsc::AdbProcess::AER_ERROR_EXEC == processResult
+               && args.contains("ifconfig") && args.contains("wlan0")) {
+        // 旧设备/系统 ifconfig 不可用时尝试 ip -4 addr show wlan0
+        const QString serial = ui->serialBox->currentText().trimmed();
+        QTimer::singleShot(0, this, [this, serial]() {
+            if (m_sequenceKind == AdbSequenceKind::None && !m_adb.isRunning()) {
+                m_adb.execute(serial, QStringList() << "shell" << "ip" << "-4" << "addr" << "show" << "wlan0");
+            }
+        });
+    }
+}
+
+void Dialog::advanceManagedSequence(qsc::AdbProcess::ADB_EXEC_RESULT processResult)
+{
+    if (qsc::AdbProcess::AER_ERROR_MISSING_BINARY == processResult) {
+        finishManagedSequence();
+        return;
+    }
+    const bool ok = (qsc::AdbProcess::AER_SUCCESS_EXEC == processResult);
+
+    switch (m_sequenceStage) {
+    case AdbSequenceStage::RefreshForUsb: {
+        if (!ok) {
+            qWarning() << "update devices failed";
+            finishManagedSequence();
+            return;
+        }
+        const int firstUsbDevice = findDeviceFromeSerialBox(false);
+        if (-1 == firstUsbDevice) {
+            qWarning() << "No use device is found!";
+            finishManagedSequence();
+            return;
+        }
+        ui->serialBox->setCurrentIndex(firstUsbDevice);
+        m_sequenceSerial = ui->serialBox->itemText(firstUsbDevice);
+        if (m_sequenceKind == AdbSequenceKind::OneClickUsb) {
+            finishManagedSequence();
+            on_startServerBtn_clicked();
+            return;
+        }
+        m_sequenceStage = AdbSequenceStage::GetIpIfconfig;
+        outLog("get ip...", false);
+        scheduleSequenceStep();
+        return;
+    }
+    case AdbSequenceStage::GetIpIfconfig: {
+        const QString ip = ok ? m_adb.getDeviceIPFromStdOut() : QString();
+        if (ip.isEmpty()) {
+            // 兼容新版 Android：ifconfig 输出格式不匹配或命令不可用时改用 ip -4 addr show wlan0
+            m_sequenceStage = AdbSequenceStage::GetIpIpCommand;
+            scheduleSequenceStep();
+            return;
+        }
+        ui->deviceIpEdt->setText(ip);
+        if (m_sequenceKind == AdbSequenceKind::ManualGetIp) {
+            finishManagedSequence();
+            return;
+        }
+        if (m_sequenceKind == AdbSequenceKind::OneClickWifi) {
+            m_sequenceStage = AdbSequenceStage::EnableTcpip;
+            outLog("start devices adbd...", false);
+            scheduleSequenceStep();
+        } else {
+            finishManagedSequence();
+        }
+        return;
+    }
+    case AdbSequenceStage::GetIpIpCommand: {
+        const QString ip = ok ? m_adb.getDeviceIPByIpFromStdOut() : QString();
+        if (ip.isEmpty()) {
+            outLog("ip not find, connect to wifi?");
+            finishManagedSequence();
+            return;
+        }
+        ui->deviceIpEdt->setText(ip);
+        if (m_sequenceKind == AdbSequenceKind::ManualGetIp) {
+            finishManagedSequence();
+            return;
+        }
+        if (m_sequenceKind == AdbSequenceKind::OneClickWifi) {
+            m_sequenceStage = AdbSequenceStage::EnableTcpip;
+            outLog("start devices adbd...", false);
+            scheduleSequenceStep();
+        } else {
+            finishManagedSequence();
+        }
+        return;
+    }
+    case AdbSequenceStage::EnableTcpip: {
+        if (!ok) {
+            outLog("start adbd failed");
+            finishManagedSequence();
+            return;
+        }
+        const QString ip = ui->deviceIpEdt->text().trimmed();
+        const QString addr = buildWirelessAddress(ip);
+        if (ip.isEmpty() || addr.isEmpty()) {
+            outLog("ip not find, connect to wifi?");
+            finishManagedSequence();
+            return;
+        }
+        startWirelessConnectSequence(addr, true);
+        return;
+    }
+    case AdbSequenceStage::ConnectProbe: {
+        const QString state = ok ? m_adb.getDeviceStateFromStdOut(m_sequenceAddress) : QString();
+        if (0 == state.compare(QStringLiteral("offline"), Qt::CaseInsensitive)) {
+            outLog("wireless disconnect...", false);
+            m_sequenceStage = AdbSequenceStage::DisconnectOffline;
+            scheduleSequenceStep();
+            return;
+        }
+        m_sequenceStage = AdbSequenceStage::ConnectAdb;
+        scheduleSequenceStep();
+        return;
+    }
+    case AdbSequenceStage::DisconnectOffline: {
+        m_sequenceStage = AdbSequenceStage::ConnectAdb;
+        scheduleSequenceStep();
+        return;
+    }
+    case AdbSequenceStage::ConnectAdb: {
+        if (isAdbConnectSuccess(processResult, m_adb.getStdOut() + m_adb.getErrorOut())) {
+            m_connectAttempts = 0;
+            if (m_sequenceKind == AdbSequenceKind::OneClickWifi) {
+                m_sequenceStage = AdbSequenceStage::RefreshForWifi;
+                scheduleSequenceStep();
+            } else if (m_sequenceKind == AdbSequenceKind::ManualConnect) {
+                m_sequenceStage = AdbSequenceStage::RefreshAfterConnect;
+                scheduleSequenceStep();
+            } else {
+                finishManagedSequence();
+            }
+            return;
+        }
+        ++m_connectAttempts;
+        if (m_connectAttempts < kMaxConnectAttempts) {
+            // adbd 重启/网络尚未就绪：等待后重新探测状态并重连
+            m_sequenceStage = AdbSequenceStage::ConnectProbe;
+            scheduleSequenceStep(kConnectRetryDelayMs);
+            return;
+        }
+        const QString detail = (m_adb.getStdOut() + " " + m_adb.getErrorOut()).trimmed();
+        outLog(QStringLiteral("wireless connect failed") + (detail.isEmpty() ? QString() : QStringLiteral(": ") + detail));
+        finishManagedSequence();
+        return;
+    }
+    case AdbSequenceStage::RefreshForWifi: {
+        if (!ok) {
+            qWarning() << "No wifi device is found!";
+            finishManagedSequence();
+            return;
+        }
+        const int firstWifiDevice = findDeviceFromeSerialBox(true);
+        if (-1 == firstWifiDevice) {
+            qWarning() << "No wifi device is found!";
+            finishManagedSequence();
+            return;
+        }
+        ui->serialBox->setCurrentIndex(firstWifiDevice);
+        finishManagedSequence();
+        on_startServerBtn_clicked();
+        return;
+    }
+    case AdbSequenceStage::RefreshAfterConnect: {
+        finishManagedSequence();
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+void Dialog::scheduleSequenceStep(int delayMs)
+{
+    const quint64 token = m_sequenceId;
+    QTimer::singleShot(delayMs, this, [this, token]() {
+        if (token != m_sequenceId || m_sequenceKind == AdbSequenceKind::None) {
+            return;
+        }
+        executeSequenceStage();
+    });
+}
+
+void Dialog::executeSequenceStage()
+{
+    if (m_sequenceKind == AdbSequenceKind::None) {
+        return;
+    }
+    if (m_adb.isRunning()) {
+        scheduleSequenceStep(100);
+        return;
+    }
+    switch (m_sequenceStage) {
+    case AdbSequenceStage::RefreshForUsb:
+    case AdbSequenceStage::ConnectProbe:
+    case AdbSequenceStage::RefreshForWifi:
+    case AdbSequenceStage::RefreshAfterConnect:
+        m_adb.execute("", QStringList() << "devices");
+        break;
+    case AdbSequenceStage::GetIpIfconfig:
+        m_adb.execute(m_sequenceSerial, QStringList() << "shell" << "ifconfig" << "wlan0");
+        break;
+    case AdbSequenceStage::GetIpIpCommand:
+        m_adb.execute(m_sequenceSerial, QStringList() << "shell" << "ip" << "-4" << "addr" << "show" << "wlan0");
+        break;
+    case AdbSequenceStage::EnableTcpip:
+        m_adb.execute(m_sequenceSerial, QStringList() << "tcpip" << "5555");
+        break;
+    case AdbSequenceStage::DisconnectOffline:
+        m_adb.execute("", QStringList() << "disconnect" << m_sequenceAddress);
+        break;
+    case AdbSequenceStage::ConnectAdb:
+        m_adb.execute("", QStringList() << "connect" << m_sequenceAddress);
+        break;
+    default:
+        break;
+    }
 }
 
 void Dialog::on_updateDevice_clicked()
@@ -400,23 +721,17 @@ void Dialog::on_wirelessConnectBtn_clicked()
     if (checkAdbRun()) {
         return;
     }
-    QString addr = ui->deviceIpEdt->text().trimmed();
-    if (!ui->devicePortEdt->text().isEmpty()) {
-        addr += ":";
-        addr += ui->devicePortEdt->text().trimmed();
-    } else if (!ui->devicePortEdt->placeholderText().isEmpty()) {
-        addr += ":";
-        addr += ui->devicePortEdt->placeholderText().trimmed();
-    } else {
+    const QString ip = ui->deviceIpEdt->text().trimmed();
+    if (ip.isEmpty()) {
+        outLog("error: device ip is null", false);
+        return;
+    }
+    const QString addr = buildWirelessAddress(ip);
+    if (addr.isEmpty()) {
         outLog("error: device port is null", false);
         return;
     }
-
-    outLog("wireless connect...", false);
-    QStringList adbArgs;
-    adbArgs << "connect";
-    adbArgs << addr;
-    m_adb.execute("", adbArgs);
+    startWirelessConnectSequence(addr, false);
 }
 
 void Dialog::on_startAdbdBtn_clicked()
@@ -507,10 +822,11 @@ bool Dialog::filterLog(const QString &log)
 
 bool Dialog::checkAdbRun()
 {
-    if (m_adb.isRunning()) {
+    if (m_adb.isRunning() || m_sequenceKind != AdbSequenceKind::None) {
         outLog("wait for the end of the current command to run");
+        return true;
     }
-    return m_adb.isRunning();
+    return false;
 }
 
 void Dialog::on_getIPBtn_clicked()
@@ -520,37 +836,9 @@ void Dialog::on_getIPBtn_clicked()
     }
 
     outLog("get ip...", false);
-    // adb -s P7C0218510000537 shell ifconfig wlan0
-    // or
-    // adb -s P7C0218510000537 shell ip -f inet addr show wlan0
-    QStringList adbArgs;
-#if 0
-    adbArgs << "shell";
-    adbArgs << "ip";
-    adbArgs << "-f";
-    adbArgs << "inet";
-    adbArgs << "addr";
-    adbArgs << "show";
-    adbArgs << "wlan0";
-#else
-    adbArgs << "shell";
-    adbArgs << "ifconfig";
-    adbArgs << "wlan0";
-#endif
-    m_adb.execute(ui->serialBox->currentText().trimmed(), adbArgs);
-}
-
-void Dialog::getIPbyIp()
-{
-    if (checkAdbRun()) {
-        return;
-    }
-
-    QStringList adbArgs;
-    adbArgs << "shell";
-    adbArgs << "ip -o a";
-
-    m_adb.execute(ui->serialBox->currentText().trimmed(), adbArgs);
+    beginManagedSequence(AdbSequenceKind::ManualGetIp, ui->serialBox->currentText().trimmed());
+    m_sequenceStage = AdbSequenceStage::GetIpIfconfig;
+    scheduleSequenceStep();
 }
 
 void Dialog::onDeviceConnected(bool success, const QString &serial, const QString &deviceName, const QSize &size)
@@ -773,27 +1061,14 @@ void Dialog::on_recordScreenCheck_clicked(bool checked)
 
 void Dialog::on_usbConnectBtn_clicked()
 {
-    on_stopAllServerBtn_clicked();
-    delayMs(200);
-    on_updateDevice_clicked();
-    delayMs(200);
-
-    int firstUsbDevice = findDeviceFromeSerialBox(false);
-    if (-1 == firstUsbDevice) {
-        qWarning() << "No use device is found!";
-        return;
-    }
-    ui->serialBox->setCurrentIndex(firstUsbDevice);
-
-    on_startServerBtn_clicked();
+    startOneClickConnect(false);
 }
 
 int Dialog::findDeviceFromeSerialBox(bool wifi)
 {
-    QRegExp regIP("\\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\:([0-9]|[1-9]\\d|[1-9]\\d{2}|[1-9]\\d{3}|[1-5]\\d{4}|6[0-4]\\d{3}|65[0-4]\\d{2}|655[0-2]\\d|6553[0-5])\\b");
     for (int i = 0; i < ui->serialBox->count(); ++i) {
-        bool isWifi = regIP.exactMatch(ui->serialBox->itemText(i));
-        bool found = wifi ? isWifi : !isWifi;
+        const bool isWifi = isWirelessSerial(ui->serialBox->itemText(i));
+        const bool found = wifi ? isWifi : !isWifi;
         if (found) {
             return i;
         }
@@ -804,39 +1079,7 @@ int Dialog::findDeviceFromeSerialBox(bool wifi)
 
 void Dialog::on_wifiConnectBtn_clicked()
 {
-    on_stopAllServerBtn_clicked();
-    delayMs(200);
-
-    on_updateDevice_clicked();
-    delayMs(200);
-
-    int firstUsbDevice = findDeviceFromeSerialBox(false);
-    if (-1 == firstUsbDevice) {
-        qWarning() << "No use device is found!";
-        return;
-    }
-    ui->serialBox->setCurrentIndex(firstUsbDevice);
-
-    on_getIPBtn_clicked();
-    delayMs(200);
-
-    on_startAdbdBtn_clicked();
-    delayMs(1000);
-
-    on_wirelessConnectBtn_clicked();
-    delayMs(2000);
-
-    on_updateDevice_clicked();
-    delayMs(200);
-
-    int firstWifiDevice = findDeviceFromeSerialBox(true);
-    if (-1 == firstWifiDevice) {
-        qWarning() << "No wifi device is found!";
-        return;
-    }
-    ui->serialBox->setCurrentIndex(firstWifiDevice);
-
-    on_startServerBtn_clicked();
+    startOneClickConnect(true);
 }
 
 void Dialog::on_connectedPhoneList_itemDoubleClicked(QListWidgetItem *item)
@@ -938,7 +1181,7 @@ void Dialog::on_installSndcpyBtn_clicked()
 
 void Dialog::on_autoUpdatecheckBox_toggled(bool checked)
 {
-    if (checked) {
+    if (checked && m_sequenceKind == AdbSequenceKind::None) {
         m_autoUpdatetimer.start(5000);
     } else {
         m_autoUpdatetimer.stop();

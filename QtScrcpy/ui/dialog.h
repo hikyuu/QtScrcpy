@@ -39,7 +39,6 @@ public:
 
     void outLog(const QString &log, bool newLine = true);
     bool filterLog(const QString &log);
-    void getIPbyIp();
 
     // 按当前 UI / config.ini 的设置组装连接参数（serial 由参数指定）
     qsc::DeviceParams buildDeviceParams(const QString &serial) override;
@@ -85,6 +84,29 @@ private slots:
     void flushPendingOutLogs();
 
 private:
+    enum class AdbSequenceKind
+    {
+        None,
+        OneClickUsb,
+        OneClickWifi,
+        ManualConnect,
+        ManualGetIp,
+    };
+
+    enum class AdbSequenceStage
+    {
+        Idle,
+        RefreshForUsb,
+        GetIpIfconfig,
+        GetIpIpCommand,
+        EnableTcpip,
+        ConnectProbe,
+        DisconnectOffline,
+        ConnectAdb,
+        RefreshForWifi,
+        RefreshAfterConnect,
+    };
+
     bool checkAdbRun();
     void initUI();
     void updateBootConfig(bool toView = true);
@@ -92,13 +114,26 @@ private:
     void syncGameScriptUi(const QString &serial, const QString &scriptFile);
     void applyScriptWindowUi(const QString &serial, const QString &script);
     void execAdbCmd();
-    void delayMs(int ms);
     QString getGameScript(const QString &fileName);
     void onForegroundPackageChanged(const QString &serial, const QString &packageName);
     void slotActivated(QSystemTrayIcon::ActivationReason reason);
     int findDeviceFromeSerialBox(bool wifi);
     quint32 getBitRate();
     const QString &getServerPath();
+
+    static bool isWirelessSerial(const QString &serial);
+    static bool isAdbConnectSuccess(qsc::AdbProcess::ADB_EXEC_RESULT processResult, const QString &stdOut);
+    void updateDeviceListFromStdOut();
+    QString buildWirelessAddress(const QString &ip) const;
+    // 一键连接 / 无线连接 / 获取 IP 的异步状态机（由 adb 结果信号推进）
+    void startOneClickConnect(bool wifi);
+    void startWirelessConnectSequence(const QString &addr, bool forOneClickWifi);
+    void beginManagedSequence(AdbSequenceKind kind, const QString &serial = QString());
+    void finishManagedSequence();
+    void handleAdbResult(qsc::AdbProcess::ADB_EXEC_RESULT processResult);
+    void advanceManagedSequence(qsc::AdbProcess::ADB_EXEC_RESULT processResult);
+    void scheduleSequenceStep(int delayMs = 0);
+    void executeSequenceStage();
 
 protected:
     void closeEvent(QCloseEvent *event);
@@ -112,6 +147,12 @@ private:
     QAction *m_quit;
     AudioOutput m_audioOutput;
     QTimer m_autoUpdatetimer;
+    AdbSequenceKind m_sequenceKind = AdbSequenceKind::None;
+    AdbSequenceStage m_sequenceStage = AdbSequenceStage::Idle;
+    QString m_sequenceSerial;
+    QString m_sequenceAddress;
+    int m_connectAttempts = 0;
+    quint64 m_sequenceId = 0;
     CliController *m_cliController = nullptr;
     QHash<QString, QPointer<VideoForm>> m_videoForms;
     // 前台应用 → 脚本自动切换（防抖/候选/映射开关策略都在 coordinator 内）
