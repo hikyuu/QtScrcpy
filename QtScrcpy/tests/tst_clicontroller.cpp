@@ -192,6 +192,13 @@ public:
 class FakeDeviceGateway : public cli::CliDeviceGateway
 {
 public:
+    struct LatencyCall
+    {
+        QString serial;
+        int probes = 0;
+        int timeoutMs = 0;
+    };
+
     cli::CliDeviceListener *listener = nullptr;
     QStringList registered;
     QStringList serials;
@@ -199,6 +206,9 @@ public:
     bool disconnectResult = true;
     QVector<qsc::DeviceParams> connectCalls;
     QStringList disconnectCalls;
+    QVector<LatencyCall> latencyCalls;
+    QJsonObject latencyResult;
+    QString latencyError;
 
     void setListener(cli::CliDeviceListener *l) override { listener = l; }
     bool isRegistered(const QString &serial) const override { return registered.contains(serial); }
@@ -226,6 +236,19 @@ public:
         return true;
     }
     QStringList connectedSerials() const override { return serials; }
+
+    QJsonObject collectLatency(const QString &serial, int probes, int timeoutMs, QString *error) override
+    {
+        LatencyCall call;
+        call.serial = serial;
+        call.probes = probes;
+        call.timeoutMs = timeoutMs;
+        latencyCalls.append(call);
+        if (error) {
+            *error = latencyError;
+        }
+        return latencyResult;
+    }
 
     void emitConnected(bool success, const QString &serial, const QSize &size = QSize())
     {
@@ -369,6 +392,7 @@ private slots:
     void startTimeoutCancelsAndReplies();
     void startRejectsRegisteredDevice();
     void stopRepliesAndReportsNotConnected();
+    void latencyCommandRoutesToGateway();
     void controllerStartTogglesLogStream();
 };
 
@@ -943,6 +967,38 @@ void CliControllerTest::stopRepliesAndReportsNotConnected()
     QCOMPARE(rig.transport.replies.size(), 2);
     QVERIFY(!rig.transport.replies.at(1).ok);
     QCOMPARE(rig.transport.replies.at(1).error, QString("device not connected: nope"));
+}
+
+void CliControllerTest::latencyCommandRoutesToGateway()
+{
+    TestRig rig;
+    rig.devices.registered << "s1";
+    rig.devices.serials << "s1";
+    rig.devices.latencyResult.insert(QStringLiteral("ok"), true);
+    rig.create();
+
+    QVERIFY(rig.transport.deliverArgv(1, 95, QStringList() << "latency" << "s1" << "--probes" << "3" << "--timeout-ms" << "500"));
+    QCOMPARE(rig.transport.replies.size(), 1);
+    QVERIFY(rig.transport.replies.at(0).ok);
+    QCOMPARE(rig.devices.latencyCalls.size(), 1);
+    QCOMPARE(rig.devices.latencyCalls.at(0).serial, QString("s1"));
+    QCOMPARE(rig.devices.latencyCalls.at(0).probes, 3);
+    QCOMPARE(rig.devices.latencyCalls.at(0).timeoutMs, 500);
+    QCOMPARE(rig.transport.replies.at(0).data.value(cli::key::Serial).toString(), QString("s1"));
+    QCOMPARE(rig.transport.replies.at(0).data.value(QStringLiteral("ok")).toBool(), true);
+
+    rig.devices.latencyError = QStringLiteral("device loopback timeout");
+    QVERIFY(rig.transport.deliverArgv(1, 96, QStringList() << "latency" << "s1"));
+    QCOMPARE(rig.transport.replies.size(), 2);
+    QVERIFY(!rig.transport.replies.at(1).ok);
+    QCOMPARE(rig.transport.replies.at(1).error, QString("device loopback timeout"));
+    QCOMPARE(rig.devices.latencyCalls.at(1).probes, 10);
+    QCOMPARE(rig.devices.latencyCalls.at(1).timeoutMs, 2000);
+
+    QVERIFY(rig.transport.deliverArgv(1, 97, QStringList() << "latency" << "missing"));
+    QCOMPARE(rig.transport.replies.size(), 3);
+    QVERIFY(!rig.transport.replies.at(2).ok);
+    QCOMPARE(rig.transport.replies.at(2).error, QString("device not connected: missing"));
 }
 
 void CliControllerTest::controllerStartTogglesLogStream()

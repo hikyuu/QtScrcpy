@@ -43,6 +43,27 @@ namespace key
     const char Wait[] = "wait";
     const char Address[] = "address";
     const char Port[] = "port";
+    const char Probes[] = "probes";
+    const char TimeoutMs[] = "timeoutMs";
+
+    const char Host[] = "host";
+    const char Traced[] = "traced";
+    const char Samples[] = "samples";
+    const char Stages[] = "stages";
+    const char GuiToEnqueue[] = "guiToEnqueue";
+    const char QueueWait[] = "queueWait";
+    const char SerializeWrite[] = "serializeWrite";
+    const char Total[] = "total";
+    const char Loopback[] = "loopback";
+    const char Requested[] = "requested";
+    const char Received[] = "received";
+    const char Lost[] = "lost";
+    const char Rtt[] = "rtt";
+    const char P50Ms[] = "p50Ms";
+    const char P95Ms[] = "p95Ms";
+    const char P99Ms[] = "p99Ms";
+    const char MaxMs[] = "maxMs";
+    const char AvgMs[] = "avgMs";
 
     const char ProtocolVersion[] = "version";
     const char AppVersion[] = "appVersion";
@@ -362,6 +383,30 @@ QVector<CommandSpec> buildCommandTable()
         cmd.summary = QString::fromUtf8("停止指定设备的投屏");
         cmd.positionals.append(positional(key::Serial, key::Serial, ArgType::String, true, false,
                                           QString::fromUtf8("stop 需要指定设备序列号")));
+        list.append(cmd);
+    }
+
+    // latency <serial> [选项]
+    {
+        CommandSpec cmd;
+        cmd.name = "latency";
+        cmd.handler = Handler::Latency;
+        cmd.summary = QString::fromUtf8("查询键鼠事件分段时延并执行设备侧回环测试");
+        cmd.positionals.append(positional(key::Serial, key::Serial, ArgType::String, true, false,
+                                          QString::fromUtf8("latency 需要指定设备序列号")));
+
+        OptionSpec probes = intOpt("probes", key::Probes, QString(), "n",
+                                   QString::fromUtf8("设备侧回环探测次数"));
+        probes.alwaysSend = true;
+        probes.defaultValue = "10";
+        cmd.options.append(probes);
+
+        OptionSpec timeout = intOpt("timeout-ms", key::TimeoutMs, QString(), "ms",
+                                    QString::fromUtf8("单次回环探测超时（毫秒）"));
+        timeout.alwaysSend = true;
+        timeout.defaultValue = "2000";
+        cmd.options.append(timeout);
+
         list.append(cmd);
     }
 

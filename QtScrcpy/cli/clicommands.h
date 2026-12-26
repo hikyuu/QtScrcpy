@@ -72,6 +72,27 @@ namespace key
     extern const char Wait[];
     extern const char Address[];
     extern const char Port[];
+    extern const char Probes[];
+    extern const char TimeoutMs[];
+
+    extern const char Host[];
+    extern const char Traced[];
+    extern const char Samples[];
+    extern const char Stages[];
+    extern const char GuiToEnqueue[];
+    extern const char QueueWait[];
+    extern const char SerializeWrite[];
+    extern const char Total[];
+    extern const char Loopback[];
+    extern const char Requested[];
+    extern const char Received[];
+    extern const char Lost[];
+    extern const char Rtt[];
+    extern const char P50Ms[];
+    extern const char P95Ms[];
+    extern const char P99Ms[];
+    extern const char MaxMs[];
+    extern const char AvgMs[];
 
     // 响应 data / 事件 data
     extern const char ProtocolVersion[]; // "version"
@@ -139,6 +160,7 @@ enum class Handler
     Log,
     Start,
     Stop,
+    Latency,
     Connect,
     Disconnect,
     Tcpip,

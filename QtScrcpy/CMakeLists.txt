@@ -127,6 +127,8 @@ set(QC_UI_SOURCES
     ui/maskwidget.cpp
     ui/windowgeometry.h
     ui/windowgeometry.cpp
+    ui/transportclassifier.h
+    ui/transportclassifier.cpp
     ui/autoscriptcoordinator.h
     ui/autoscriptcoordinator.cpp
     ui/dialog.cpp
@@ -464,6 +466,29 @@ if(TARGET Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME qtscrcpy-touch-tests COMMAND qtscrcpy-touch-tests)
 
     #
+    # 单元测试：ControlChannel 消息批量写出与触摸 MOVE 合并
+    #
+    add_executable(qtscrcpy-controlchannel-tests tests/tst_controlchannel.cpp)
+    target_include_directories(qtscrcpy-controlchannel-tests PRIVATE
+        QtScrcpyCore/include
+        QtScrcpyCore/src/common
+        QtScrcpyCore/src/device/android
+        QtScrcpyCore/src/device/controller
+        QtScrcpyCore/src/device/controller/inputconvert
+    )
+    target_link_libraries(qtscrcpy-controlchannel-tests PRIVATE
+        QtScrcpyCore
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+        Qt${QT_VERSION_MAJOR}::Network
+        Qt${QT_VERSION_MAJOR}::Widgets
+    )
+    set_target_properties(qtscrcpy-controlchannel-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-controlchannel-tests COMMAND qtscrcpy-controlchannel-tests)
+
+    #
     # 单元测试：CLI 命令/协议明细表（解析、请求组装、服务端校验、与 UI 适配器解耦）
     #
     add_executable(qtscrcpy-cli-tests
@@ -571,6 +596,25 @@ if(TARGET Qt${QT_VERSION_MAJOR}::Test)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
     )
     add_test(NAME qtscrcpy-windowgeometry-tests COMMAND qtscrcpy-windowgeometry-tests)
+
+    #
+    # 单元测试：设备传输类型分类（USB / 有线网卡 / Wi-Fi 排序与标签）
+    #
+    add_executable(qtscrcpy-transport-tests
+        tests/tst_transportclassifier.cpp
+        ui/transportclassifier.cpp
+    )
+    target_include_directories(qtscrcpy-transport-tests PRIVATE
+        ui
+    )
+    target_link_libraries(qtscrcpy-transport-tests PRIVATE
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-transport-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-transport-tests COMMAND qtscrcpy-transport-tests)
 
     #
     # 单元测试：AutoScriptCoordinator（防抖/generation/候选保持/自动开关映射，无 QWidget 依赖）

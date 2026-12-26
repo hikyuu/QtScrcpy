@@ -190,6 +190,41 @@ void printDevicesHuman(const QJsonArray &devices)
     }
 }
 
+void printLatencyStats(const QString &label, const QJsonObject &stats)
+{
+    out(QString("  %1: n=%2  avg=%3  p50=%4  p95=%5  p99=%6  max=%7 ms")
+            .arg(label, -14)
+            .arg(stats.value(cli::key::Count).toInt())
+            .arg(stats.value(cli::key::AvgMs).toDouble(), 0, 'f', 3)
+            .arg(stats.value(cli::key::P50Ms).toDouble(), 0, 'f', 3)
+            .arg(stats.value(cli::key::P95Ms).toDouble(), 0, 'f', 3)
+            .arg(stats.value(cli::key::P99Ms).toDouble(), 0, 'f', 3)
+            .arg(stats.value(cli::key::MaxMs).toDouble(), 0, 'f', 3));
+}
+
+void printLatencyHuman(const QJsonObject &data)
+{
+    out(QString("设备: %1").arg(data.value(cli::key::Serial).toString()));
+
+    const QJsonObject host = data.value(cli::key::Host).toObject();
+    const QJsonObject stages = host.value(cli::key::Stages).toObject();
+    out(QString("本地阶段（累计 %1 条，最近 %2 个样本，单位 ms）：")
+            .arg(static_cast<qint64>(host.value(cli::key::Traced).toDouble()))
+            .arg(host.value(cli::key::Samples).toInt()));
+    printLatencyStats(QString::fromUtf8("GUI->入队"), stages.value(cli::key::GuiToEnqueue).toObject());
+    printLatencyStats(QString::fromUtf8("队列等待"), stages.value(cli::key::QueueWait).toObject());
+    printLatencyStats(QString::fromUtf8("序列化+写socket"), stages.value(cli::key::SerializeWrite).toObject());
+    printLatencyStats(QString::fromUtf8("本地总计"), stages.value(cli::key::Total).toObject());
+
+    const QJsonObject loopback = data.value(cli::key::Loopback).toObject();
+    out(QString::fromUtf8("设备侧回环（请求 %1 次，成功 %2 次，丢失 %3 次，单次超时 %4 ms）：")
+            .arg(loopback.value(cli::key::Requested).toInt())
+            .arg(loopback.value(cli::key::Received).toInt())
+            .arg(loopback.value(cli::key::Lost).toInt())
+            .arg(loopback.value(cli::key::TimeoutMs).toInt()));
+    printLatencyStats(QString::fromUtf8("回环 RTT"), loopback.value(cli::key::Rtt).toObject());
+}
+
 void printLogEntry(const QJsonObject &data, bool json)
 {
     if (json) {
@@ -282,6 +317,13 @@ int main(int argc, char *argv[])
         const int timeout = cli::intArg(*spec, requestArgs, cli::key::Timeout);
         if (cli::boolArg(*spec, requestArgs, cli::key::Wait) && timeout > 0) {
             readTimeoutMs = (timeout + 10) * 1000;
+        }
+    } else if (cli::Handler::Latency == spec->handler) {
+        const int probes = cli::intArg(*spec, requestArgs, cli::key::Probes);
+        const int timeoutMs = cli::intArg(*spec, requestArgs, cli::key::TimeoutMs);
+        const qint64 planned = static_cast<qint64>(probes) * timeoutMs + 10000;
+        if (planned > readTimeoutMs) {
+            readTimeoutMs = static_cast<int>(qMin<qint64>(planned, 600000));
         }
     }
 
@@ -389,6 +431,12 @@ int main(int argc, char *argv[])
                     out(QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
                 } else {
                     out(QString("已停止投屏：%1").arg(data.value(cli::key::Serial).toString()));
+                }
+            } else if (cli::Handler::Latency == spec->handler) {
+                if (json) {
+                    out(QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
+                } else {
+                    printLatencyHuman(data);
                 }
             } else {
                 printAdbResult(data, json);

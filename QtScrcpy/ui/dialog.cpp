@@ -8,6 +8,7 @@
 #include <QKeyEvent>
 #include <QMutexLocker>
 #include <QRandomGenerator>
+#include <QSignalBlocker>
 #include <QTime>
 #include <QTimer>
 
@@ -88,6 +89,26 @@ Dialog::Dialog(QWidget *parent)
     }
 
     on_useSingleModeCheck_clicked();
+
+    // 传输接口探测（USB / 有线 eth0 / Wi-Fi wlan0）与列表排序
+    m_transportProbeTimer.setSingleShot(true);
+    connect(&m_transportProbeTimer, &QTimer::timeout, this, [this]() {
+        if (!m_transportProbeRunning) {
+            return;
+        }
+        m_transportAdb.kill();
+        finishTransportProbe(qsc::AdbProcess::AER_ERROR_EXEC);
+    });
+    connect(&m_transportAdb, &qsc::AdbProcess::adbProcessResult, this,
+            [this](qsc::AdbProcess::ADB_EXEC_RESULT result) { finishTransportProbe(result); });
+    connect(ui->serialBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::activated), this,
+            [this](int index) {
+                if (index >= 0) {
+                    m_selectedSerial = ui->serialBox->itemText(index);
+                    m_userSelectedSerial = true;
+                }
+            });
+
     on_updateDevice_clicked();
 
     connect(&m_autoUpdatetimer, &QTimer::timeout, this, &Dialog::on_updateDevice_clicked);
@@ -306,13 +327,146 @@ bool Dialog::isAdbConnectSuccess(qsc::AdbProcess::ADB_EXEC_RESULT processResult,
 
 void Dialog::updateDeviceListFromStdOut()
 {
-    const QStringList devices = m_adb.getDevicesSerialFromStdOut();
-    ui->serialBox->clear();
-    ui->connectedPhoneList->clear();
-    for (const QString &item : devices) {
-        ui->serialBox->addItem(item);
-        ui->connectedPhoneList->addItem(Config::getInstance().getNickName(item) + "-" + item);
+    m_deviceSerials = m_adb.getDevicesSerialFromStdOut();
+    // 清理已下线设备的缓存与探测状态，重新出现时允许再次探测
+    const QStringList oldKeys = m_transportKinds.keys();
+    for (const QString &serial : oldKeys) {
+        if (!m_deviceSerials.contains(serial)) {
+            m_transportKinds.remove(serial);
+            m_transportInterfaces.remove(serial);
+        }
     }
+    const QStringList oldProbed = m_transportProbed.values();
+    for (const QString &serial : oldProbed) {
+        if (!m_deviceSerials.contains(serial)) {
+            m_transportProbed.remove(serial);
+        }
+    }
+    const QStringList oldQueued = m_transportProbeQueue;
+    for (const QString &serial : oldQueued) {
+        if (!m_deviceSerials.contains(serial)) {
+            m_transportProbeQueue.removeAll(serial);
+        }
+    }
+
+    for (const QString &serial : m_deviceSerials) {
+        if (m_transportProbed.contains(serial)) {
+            continue;
+        }
+        const DeviceTransport initial = initialTransportForSerial(serial);
+        if (initial != DeviceTransport::Unknown) {
+            m_transportKinds.insert(serial, initial);
+            m_transportProbed.insert(serial);
+            continue;
+        }
+        if (!extractSerialIp(serial).isEmpty()) {
+            if (!m_transportProbeQueue.contains(serial)) {
+                m_transportProbeQueue.append(serial);
+            }
+            continue;
+        }
+        // host:port 等无法按 IP 匹配网卡的地址：保留 Unknown，不做无谓探测
+        m_transportKinds.insert(serial, DeviceTransport::Unknown);
+        m_transportProbed.insert(serial);
+    }
+
+    refreshDeviceListDisplay();
+    startNextTransportProbe();
+}
+
+QString Dialog::deviceDisplayText(const QString &serial) const
+{
+    QString text = Config::getInstance().getNickName(serial) + "-" + serial;
+    const DeviceTransport transport = m_transportKinds.value(serial, initialTransportForSerial(serial));
+    text += transportTag(transport, m_transportInterfaces.value(serial));
+    return text;
+}
+
+void Dialog::refreshDeviceListDisplay()
+{
+    const QStringList sorted = sortSerialsByTransport(m_deviceSerials, m_transportKinds);
+    QString preferred = m_userSelectedSerial ? m_selectedSerial : QString();
+    if (!preferred.isEmpty() && !sorted.contains(preferred)) {
+        m_selectedSerial.clear();
+        m_userSelectedSerial = false;
+        preferred.clear();
+    }
+    {
+        QSignalBlocker blocker(ui->serialBox);
+        ui->serialBox->clear();
+        ui->connectedPhoneList->clear();
+        for (const QString &serial : sorted) {
+            ui->serialBox->addItem(serial);
+            ui->connectedPhoneList->addItem(deviceDisplayText(serial));
+        }
+        int index = preferred.isEmpty() ? -1 : sorted.indexOf(preferred);
+        if (index < 0 && !sorted.isEmpty()) {
+            index = 0;
+        }
+        if (index >= 0) {
+            ui->serialBox->setCurrentIndex(index);
+        }
+    }
+    const QString current = ui->serialBox->currentText();
+    if (!current.isEmpty()) {
+        on_serialBox_currentIndexChanged(current);
+    }
+}
+
+void Dialog::startNextTransportProbe()
+{
+    if (m_transportProbeRunning) {
+        return;
+    }
+    if (m_transportAdb.isRunning()) {
+        QTimer::singleShot(50, this, [this]() { startNextTransportProbe(); });
+        return;
+    }
+    while (!m_transportProbeQueue.isEmpty()) {
+        const QString serial = m_transportProbeQueue.takeFirst();
+        if (!m_deviceSerials.contains(serial) || m_transportProbed.contains(serial)) {
+            continue;
+        }
+        m_transportProbeSerial = serial;
+        m_transportProbeRunning = true;
+        m_transportProbed.insert(serial);
+        m_transportProbeTimer.start(2000);
+        m_transportAdb.execute(serial, QStringList() << "shell" << "ip" << "-o" << "-4" << "addr" << "show");
+        return;
+    }
+}
+
+void Dialog::finishTransportProbe(qsc::AdbProcess::ADB_EXEC_RESULT processResult)
+{
+    if (!m_transportProbeRunning) {
+        return;
+    }
+    if (qsc::AdbProcess::AER_SUCCESS_START == processResult) {
+        return;
+    }
+    m_transportProbeTimer.stop();
+    m_transportProbeRunning = false;
+    const QString serial = m_transportProbeSerial;
+    m_transportProbeSerial.clear();
+
+    DeviceTransport transport = DeviceTransport::Unknown;
+    QString interfaceName;
+    if (qsc::AdbProcess::AER_SUCCESS_EXEC == processResult) {
+        interfaceName = parseInterfaceNameForIp(m_transportAdb.getStdOut(), extractSerialIp(serial));
+        transport = transportFromInterfaceName(interfaceName);
+    }
+    if (m_deviceSerials.contains(serial)) {
+        m_transportKinds.insert(serial, transport);
+        if (interfaceName.isEmpty()) {
+            m_transportInterfaces.remove(serial);
+        } else {
+            m_transportInterfaces.insert(serial, interfaceName);
+        }
+        qInfo() << "device transport:" << serial << "interface:" << interfaceName
+                << "tag:" << transportTag(transport, interfaceName);
+        refreshDeviceListDisplay();
+    }
+    startNextTransportProbe();
 }
 
 QString Dialog::buildWirelessAddress(const QString &ip) const
@@ -403,6 +557,11 @@ void Dialog::handleAdbResult(qsc::AdbProcess::ADB_EXEC_RESULT processResult)
         break;
     }
 
+    if (qsc::AdbProcess::AER_SUCCESS_START == processResult) {
+        // 进程刚启动，不是命令执行完成，不能推进状态机
+        return;
+    }
+
     if (m_sequenceKind != AdbSequenceKind::None) {
         advanceManagedSequence(processResult);
         return;
@@ -475,6 +634,8 @@ void Dialog::advanceManagedSequence(qsc::AdbProcess::ADB_EXEC_RESULT processResu
             return;
         }
         ui->serialBox->setCurrentIndex(firstUsbDevice);
+        m_selectedSerial = ui->serialBox->itemText(firstUsbDevice);
+        m_userSelectedSerial = true;
         m_sequenceSerial = ui->serialBox->itemText(firstUsbDevice);
         if (m_sequenceKind == AdbSequenceKind::OneClickUsb) {
             finishManagedSequence();
@@ -594,18 +755,31 @@ void Dialog::advanceManagedSequence(qsc::AdbProcess::ADB_EXEC_RESULT processResu
             finishManagedSequence();
             return;
         }
-        const int firstWifiDevice = findDeviceFromeSerialBox(true);
+        int firstWifiDevice = m_sequenceAddress.isEmpty() ? -1 : ui->serialBox->findText(m_sequenceAddress);
+        if (-1 == firstWifiDevice) {
+            firstWifiDevice = findDeviceFromeSerialBox(true);
+        }
         if (-1 == firstWifiDevice) {
             qWarning() << "No wifi device is found!";
             finishManagedSequence();
             return;
         }
         ui->serialBox->setCurrentIndex(firstWifiDevice);
+        m_selectedSerial = ui->serialBox->itemText(firstWifiDevice);
+        m_userSelectedSerial = true;
         finishManagedSequence();
         on_startServerBtn_clicked();
         return;
     }
     case AdbSequenceStage::RefreshAfterConnect: {
+        if (m_sequenceKind == AdbSequenceKind::ManualConnect) {
+            const int index = ui->serialBox->findText(m_sequenceAddress);
+            if (index >= 0) {
+                ui->serialBox->setCurrentIndex(index);
+                m_selectedSerial = m_sequenceAddress;
+                m_userSelectedSerial = true;
+            }
+        }
         finishManagedSequence();
         return;
     }
@@ -1066,15 +1240,26 @@ void Dialog::on_usbConnectBtn_clicked()
 
 int Dialog::findDeviceFromeSerialBox(bool wifi)
 {
+    int fallback = -1;
     for (int i = 0; i < ui->serialBox->count(); ++i) {
-        const bool isWifi = isWirelessSerial(ui->serialBox->itemText(i));
-        const bool found = wifi ? isWifi : !isWifi;
-        if (found) {
+        const QString serial = ui->serialBox->itemText(i);
+        const DeviceTransport transport = m_transportKinds.value(serial, initialTransportForSerial(serial));
+        if (!wifi) {
+            // USB（以及未探测成功的非网络序列号）优先
+            if (DeviceTransport::Usb == transport || !isNetworkAdbSerial(serial)) {
+                return i;
+            }
+            continue;
+        }
+        // 无线一键连接的目标应为 wlan0；已识别的有线地址绝不能被选中
+        if (DeviceTransport::Wifi == transport) {
             return i;
         }
+        if (fallback < 0 && isNetworkAdbSerial(serial) && DeviceTransport::Wired != transport) {
+            fallback = i;
+        }
     }
-
-    return -1;
+    return wifi ? fallback : -1;
 }
 
 void Dialog::on_wifiConnectBtn_clicked()
@@ -1084,8 +1269,13 @@ void Dialog::on_wifiConnectBtn_clicked()
 
 void Dialog::on_connectedPhoneList_itemDoubleClicked(QListWidgetItem *item)
 {
-    Q_UNUSED(item);
-    ui->serialBox->setCurrentIndex(ui->connectedPhoneList->currentRow());
+    const int row = ui->connectedPhoneList->row(item);
+    if (row < 0 || row >= ui->serialBox->count()) {
+        return;
+    }
+    ui->serialBox->setCurrentIndex(row);
+    m_selectedSerial = ui->serialBox->currentText();
+    m_userSelectedSerial = true;
     on_startServerBtn_clicked();
 }
 

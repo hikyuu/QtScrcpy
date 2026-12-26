@@ -121,6 +121,44 @@ SERIAL                  ADB             投屏      分辨率          FPS   备
 
 `data`：`serial`、`stopped`。设备未连接时返回错误。
 
+### `latency <serial>`
+
+查询键鼠/控制消息的分段时延，并通过设备端回环测量控制通道 RTT。
+
+| 选项                | 说明                                   |
+| ------------------- | -------------------------------------- |
+| `--probes <n>`      | 设备侧回环探测次数，默认 10（0 表示只读统计） |
+| `--timeout-ms <ms>` | 单次回环探测超时，默认 2000            |
+
+`data` 结构（耗时单位均为毫秒）：
+
+```json
+{
+  "serial": "192.168.31.89:5555",
+  "host": {
+    "traced": 10,
+    "samples": 10,
+    "stages": {
+      "guiToEnqueue":   { "count": 10, "avgMs": 0.006, "p50Ms": 0.004, "p95Ms": 0.017, "p99Ms": 0.017, "maxMs": 0.017 },
+      "queueWait":      { "count": 10, "avgMs": 0.244, "p50Ms": 0.093, "p95Ms": 0.984, "p99Ms": 0.984, "maxMs": 0.984 },
+      "serializeWrite": { "count": 10, "avgMs": 0.090, "p50Ms": 0.078, "p95Ms": 0.182, "p99Ms": 0.182, "maxMs": 0.182 },
+      "total":          { "count": 10, "avgMs": 0.340, "p50Ms": 0.174, "p95Ms": 1.071, "p99Ms": 1.071, "maxMs": 1.071 }
+    }
+  },
+  "loopback": {
+    "requested": 10,
+    "received": 10,
+    "lost": 0,
+    "timeoutMs": 2000,
+    "rtt": { "count": 10, "avgMs": 19.404, "p50Ms": 20.318, "p95Ms": 28.467, "p99Ms": 28.467, "maxMs": 28.467 }
+  }
+}
+```
+
+- `host` 统计最近 1024 条真实键鼠输入产生的控制消息（`traced` 是累计条数）；回环探测不经过 scrcpy 控制通道、不计入 `host`。
+- 设备侧回环走 `mouse-cursor` 通道的只读 PING/PONG 桩（`android-mouse-cursor` 的 `CURSOR_FLAG_PING`）：不动指针、不读写剪贴板，设备端在接收线程原样回 `{"type":"pong","seq":N}`。需要安装同步更新的 `android-mouse-cursor` APK；旧版 APK 会把 PING 当心跳忽略，表现为超时失败。
+- 探测失败（mouse-cursor 通道未建立 / 旧版 APK 无应答）时返回错误并以退出码 1 结束。
+
 ### `connect <地址>` / `disconnect [<地址>]`
 
 `connect` 地址格式 `ip:port`（等价 `adb connect`）。

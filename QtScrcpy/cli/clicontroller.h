@@ -79,6 +79,7 @@ private:
     void handleLog(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args);
     void handleStart(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args);
     void handleStop(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args);
+    void handleLatency(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args);
     void handleAdb(cli::CliClientId client, int id, cli::Handler handler, const QString &cmd,
                    const QJsonObject &args);
 

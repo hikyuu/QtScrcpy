@@ -255,6 +255,7 @@ void CliCommandsTest::tableIsWellFormed()
     QVERIFY(handlers.contains(static_cast<int>(cli::Handler::Log)));
     QVERIFY(handlers.contains(static_cast<int>(cli::Handler::Start)));
     QVERIFY(handlers.contains(static_cast<int>(cli::Handler::Stop)));
+    QVERIFY(handlers.contains(static_cast<int>(cli::Handler::Latency)));
     QVERIFY(handlers.contains(static_cast<int>(cli::Handler::Connect)));
     QVERIFY(handlers.contains(static_cast<int>(cli::Handler::Disconnect)));
     QVERIFY(handlers.contains(static_cast<int>(cli::Handler::Tcpip)));

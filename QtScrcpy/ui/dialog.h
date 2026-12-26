@@ -4,6 +4,7 @@
 #include <QWidget>
 #include <QPointer>
 #include <QHash>
+#include <QSet>
 #include <QMessageBox>
 #include <QMenu>
 #include <QMutex>
@@ -17,6 +18,7 @@
 #include "../cli/cliuiadapter.h"
 #include "audio/audiooutput.h"
 #include "autoscriptcoordinator.h"
+#include "transportclassifier.h"
 
 #ifdef Q_OS_WIN32
 #include "../util/winutils.h"
@@ -124,6 +126,10 @@ private:
     static bool isWirelessSerial(const QString &serial);
     static bool isAdbConnectSuccess(qsc::AdbProcess::ADB_EXEC_RESULT processResult, const QString &stdOut);
     void updateDeviceListFromStdOut();
+    void refreshDeviceListDisplay();
+    void startNextTransportProbe();
+    void finishTransportProbe(qsc::AdbProcess::ADB_EXEC_RESULT processResult);
+    QString deviceDisplayText(const QString &serial) const;
     QString buildWirelessAddress(const QString &ip) const;
     // 一键连接 / 无线连接 / 获取 IP 的异步状态机（由 adb 结果信号推进）
     void startOneClickConnect(bool wifi);
@@ -141,6 +147,18 @@ protected:
 private:
     Ui::Widget *ui;
     qsc::AdbProcess m_adb;
+    // 设备网卡类型探测使用独立 adb 进程，避免与连接/刷新状态机抢 m_adb
+    qsc::AdbProcess m_transportAdb;
+    QTimer m_transportProbeTimer;
+    QStringList m_deviceSerials;       // 最近一次 adb devices 的原始顺序
+    QHash<QString, DeviceTransport> m_transportKinds;
+    QHash<QString, QString> m_transportInterfaces;
+    QSet<QString> m_transportProbed;
+    QStringList m_transportProbeQueue;
+    QString m_transportProbeSerial;
+    bool m_transportProbeRunning = false;
+    QString m_selectedSerial;          // 用户/连接流程明确选中的 serial，刷新列表时保留
+    bool m_userSelectedSerial = false;
     QSystemTrayIcon *m_hideIcon;
     QMenu *m_menu;
     QAction *m_showWindow;

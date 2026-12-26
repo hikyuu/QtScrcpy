@@ -40,8 +40,11 @@ private slots:
     void fakeHostRecordsQueries();
     void cursorFlagsEncoding();
     void cursorPacketEncoding();
+    void pingPacketEncoding();
     void foregroundLineParsing();
     void foregroundExtractionMultilineDedupe();
+    void pongLineParsing();
+    void incomingLineMixing();
 };
 
 void CursorStateTest::mouseMoveNormalizesAndTracksLastPosition()
@@ -325,6 +328,72 @@ void CursorStateTest::foregroundExtractionMultilineDedupe()
         extractForegroundPackages(overflowBuffer, overflowLast, "{\"type\":\"foreground\",\"pkg\":\"com.c\"}\n", 16);
     QCOMPARE(afterOverflow.size(), 1);
     QCOMPARE(afterOverflow.at(0), QStringLiteral("com.c"));
+}
+
+void CursorStateTest::pingPacketEncoding()
+{
+    const quint32 seq = 0x89abcdefu;
+    const QByteArray data = mouseprotocol::encodePingPacket(seq);
+    QCOMPARE(data.size(), mouseprotocol::kCursorPacketSize);
+
+    QDataStream stream(data);
+    stream.setByteOrder(QDataStream::LittleEndian);
+    quint32 first = 0;
+    quint32 second = 0;
+    quint32 flags = 0;
+    stream >> first >> second >> flags;
+    QCOMPARE(first, seq);
+    QCOMPARE(second, quint32(0));
+    QCOMPARE(flags, quint32(mouseprotocol::kCursorFlagPing | mouseprotocol::kCursorFlagKeepAlive));
+}
+
+void CursorStateTest::pongLineParsing()
+{
+    using mouseprotocol::parsePongLine;
+
+    const auto valid = parsePongLine("{\"type\":\"pong\",\"seq\":123456789}");
+    QVERIFY(valid.valid);
+    QCOMPARE(valid.sequence, quint32(123456789));
+
+    const auto maxSeq = parsePongLine("{\"type\":\"pong\",\"seq\":4294967295}");
+    QVERIFY(maxSeq.valid);
+    QCOMPARE(maxSeq.sequence, quint32(0xffffffffu));
+
+    QVERIFY(!parsePongLine("").valid);
+    QVERIFY(!parsePongLine("{\"type\":\"foreground\",\"seq\":1}").valid);
+    QVERIFY(!parsePongLine("{\"type\":\"pong\"}").valid);
+    QVERIFY(!parsePongLine("{\"type\":\"pong\",\"seq\":-1}").valid);
+    QVERIFY(!parsePongLine("{\"type\":\"pong\",\"seq\":4294967296}").valid);
+    QVERIFY(!parsePongLine("{\"type\":\"pong\",\"seq\":1.5}").valid);
+    QVERIFY(!parsePongLine("{\"type\":\"pong\",\"seq\":\"7\"}").valid);
+}
+
+void CursorStateTest::incomingLineMixing()
+{
+    using mouseprotocol::processIncomingLines;
+
+    QByteArray buffer;
+    QString lastPackage;
+    const QByteArray chunk =
+        "{\"type\":\"pong\",\"seq\":10}\n"
+        "{\"type\":\"foreground\",\"pkg\":\"com.a\"}\n"
+        "{\"type\":\"pong\",\"seq\":11}\n"
+        "{\"type\":\"foreground\",\"pkg\":\"com.b\"}\n"
+        "{\"type\":\"pong\",\"seq\":";
+    const mouseprotocol::IncomingLineEvents events = processIncomingLines(buffer, lastPackage, chunk);
+    QCOMPARE(events.pongSequences.size(), 2);
+    QCOMPARE(events.pongSequences.at(0), quint32(10));
+    QCOMPARE(events.pongSequences.at(1), quint32(11));
+    QCOMPARE(events.foregroundPackages.size(), 2);
+    QCOMPARE(events.foregroundPackages.at(0), QStringLiteral("com.a"));
+    QCOMPARE(events.foregroundPackages.at(1), QStringLiteral("com.b"));
+
+    const mouseprotocol::IncomingLineEvents next =
+        processIncomingLines(buffer, lastPackage, "12}\n{\"type\":\"foreground\",\"pkg\":\"com.b\"}\n");
+    QCOMPARE(next.pongSequences.size(), 1);
+    QCOMPARE(next.pongSequences.at(0), quint32(12));
+    QVERIFY(next.foregroundPackages.isEmpty());
+    QVERIFY(buffer.isEmpty());
 }
 
 QTEST_GUILESS_MAIN(CursorStateTest)

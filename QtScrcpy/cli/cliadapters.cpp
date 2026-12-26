@@ -247,6 +247,18 @@ public:
         return qsc::IDeviceManage::getInstance().getConnectedSerials();
     }
 
+    QJsonObject collectLatency(const QString &serial, int probes, int timeoutMs, QString *error) override
+    {
+        QPointer<qsc::IDevice> device = qsc::IDeviceManage::getInstance().getDevice(serial);
+        if (!device) {
+            if (error) {
+                *error = QString("device not connected: %1").arg(serial);
+            }
+            return QJsonObject();
+        }
+        return device->runLatencyDiagnostics(probes, timeoutMs, error);
+    }
+
 private:
     cli::CliDeviceListener *m_listener = nullptr;
 };

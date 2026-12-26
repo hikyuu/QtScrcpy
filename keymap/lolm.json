@@ -99,7 +99,7 @@
     {
       "comment": "召唤师技能",
       "type": "KMT_CLICK_MULTI",
-      "key": "Key_F",
+      "key": "Key_D",
       "clickNodes": [
         {
           "delay": 0,
@@ -109,7 +109,7 @@
     },
     {
       "comment": "回血",
-      "key": "Key_G",
+      "key": "Key_F",
       "type": "KMT_CLICK",
       "pos": {"x": 0.619186, "y": 0.890925}
     },

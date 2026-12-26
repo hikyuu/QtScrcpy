@@ -102,6 +102,17 @@ public:
     virtual bool connectDevice(const qsc::DeviceParams &params) = 0;
     virtual bool disconnectDevice(const QString &serial) = 0;
     virtual QStringList connectedSerials() const = 0;
+    // 采集设备阶段时延并按需执行设备侧回环探测；失败时写入 error
+    virtual QJsonObject collectLatency(const QString &serial, int probes, int timeoutMs, QString *error)
+    {
+        Q_UNUSED(serial);
+        Q_UNUSED(probes);
+        Q_UNUSED(timeoutMs);
+        if (error) {
+            *error = QStringLiteral("latency diagnostics not supported");
+        }
+        return QJsonObject();
+    }
 };
 
 // ---------------------------------------------------------------- LogTail

@@ -150,6 +150,9 @@ void CliController::onTransportRequest(cli::CliClientId client, int id, const QS
     case cli::Handler::Stop:
         handleStop(client, id, spec->name, args);
         return;
+    case cli::Handler::Latency:
+        handleLatency(client, id, spec->name, args);
+        return;
     case cli::Handler::Connect:
     case cli::Handler::Disconnect:
     case cli::Handler::Tcpip:
@@ -310,6 +313,35 @@ void CliController::handleStop(cli::CliClientId client, int id, const QString &c
     data.insert(cli::key::Serial, serial);
     data.insert(cli::key::Stopped, true);
     m_transport->reply(client, id, cmd, data);
+}
+
+void CliController::handleLatency(cli::CliClientId client, int id, const QString &cmd, const QJsonObject &args)
+{
+    const cli::CommandSpec *spec = cli::findCommand(cmd);
+    if (!spec) {
+        m_transport->replyError(client, id, cmd, QString("unknown command: %1").arg(cmd));
+        return;
+    }
+    const QString serial = args.value(cli::key::Serial).toString().trimmed();
+    if (serial.isEmpty()) {
+        m_transport->replyError(client, id, cmd, QString("missing argument: %1").arg(cli::key::Serial));
+        return;
+    }
+    if (!m_devices || !m_devices->isRegistered(serial)) {
+        m_transport->replyError(client, id, cmd, QString("device not connected: %1").arg(serial));
+        return;
+    }
+
+    const int probes = cli::intArg(*spec, args, cli::key::Probes);
+    const int timeoutMs = cli::intArg(*spec, args, cli::key::TimeoutMs);
+    QString error;
+    QJsonObject report = m_devices->collectLatency(serial, probes, timeoutMs, &error);
+    if (!error.isEmpty()) {
+        m_transport->replyError(client, id, cmd, error);
+        return;
+    }
+    report.insert(cli::key::Serial, serial);
+    m_transport->reply(client, id, cmd, report);
 }
 
 void CliController::handleAdb(cli::CliClientId client, int id, cli::Handler handler, const QString &cmd,
