@@ -5,22 +5,6 @@
   "switchKey": "Key_QuoteLeft",
   "keyMapNodes": [
     {
-      "comment": "方向盘",
-      "simulateWheel": false,
-      "keepMove": false,
-      "type": "KMT_STEER_WHEEL",
-      "centerPos": {"x": 0.14186, "y": 0.750436},
-      "scaleRatio": 0.7,
-      "leftOffset": 0.04,
-      "rightOffset": 0.04,
-      "upOffset": 0.04,
-      "downOffset": 0.04,
-      "leftKey": "Key_Left",
-      "rightKey": "Key_Right",
-      "upKey": "Key_Up",
-      "downKey": "Key_Down"
-    },
-    {
       "comment": "右键轮盘",
       "type": "KMT_MOBA_WHEEL",
       "key": "RightButton",
@@ -97,7 +81,7 @@
       "speedRatio": 3
     },
     {
-      "comment": "召唤师技能",
+      "comment": "召唤师技能1",
       "type": "KMT_CLICK_MULTI",
       "key": "Key_D",
       "clickNodes": [
@@ -108,7 +92,7 @@
       ]
     },
     {
-      "comment": "回血",
+      "comment": "召唤师技能2",
       "key": "Key_F",
       "type": "KMT_CLICK",
       "pos": {"x": 0.619186, "y": 0.890925}
@@ -202,7 +186,7 @@
       "switchMap": false
     },
     {
-      "comment": "装备1",
+      "comment": "装备2",
       "type": "KMT_CLICK",
       "key": "Key_2",
       "pos": {"x": 0.0959302, "y": 0.438918},
