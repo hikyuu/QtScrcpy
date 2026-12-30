@@ -40,12 +40,12 @@
 
 ## CursorState（光标状态模块）
 
-光标语义（隐藏 / LOL 样式 / 普攻状态 / 最近归一化坐标）的唯一所有者；`Mouse` 与 `InputConvertGame` 不再各存一份布尔。
+光标语义（隐藏 / LOL 样式 / 普攻状态 / Ctrl 状态 / 最近归一化坐标）的唯一所有者；`Mouse` 与 `InputConvertGame` 不再各存一份布尔。
 
-- 入口：`onMouseMove/onHideCursorChanged/onCursorStyleChanged/onAttackCursorChanged` → `CursorFrame`
+- 入口：`onMouseMove/onHideCursorChanged/onCursorStyleChanged/onAttackCursorChanged/onCtrlCursorChanged` → `CursorFrame`
 - seam：`CursorHost`（生产 `QtWindowCursorHost` 等价 `QApplication::activeWindow() != nullptr`，测试 `FakeCursorHost`）
 - 协议纯函数：`mouseprotocol::encodeCursorFlags/encodeCursorPacket/parseForegroundLine/extractForegroundPackages`（`QtScrcpyCore/src/device/mouse/mouseprotocol.*`）
-- 不变量：隐藏时移动不更新最近坐标也不下发；关闭 LOL 样式同时清 attack；LOL 下恢复光标保留最近位置，否则回中心
+- 不变量：隐藏时移动不更新最近坐标也不下发；关闭 LOL 样式同时清 attack 与 Ctrl；LOL 下恢复光标保留最近位置，否则回中心
 - 范围：`InputConvertGame` 内的 `QCursor`/`ClipCursor`/override cursor 等 OS 调用仍留在原处
 
 ## 窗口模式（`ui/windowgeometry`）

@@ -37,6 +37,7 @@ private slots:
     void hideBlocksMouseMoveAndResumes();
     void hideRestoreWithLolStyleKeepsLastPosition();
     void cursorStyleAndAttackInvariants();
+    void ctrlCursorInvariants();
     void fakeHostRecordsQueries();
     void cursorFlagsEncoding();
     void cursorPacketEncoding();
@@ -53,6 +54,7 @@ void CursorStateTest::mouseMoveNormalizesAndTracksLastPosition()
     QVERIFY(!state.hideCursor());
     QVERIFY(!state.lolCursorStyle());
     QVERIFY(!state.attackCursorActive());
+    QVERIFY(!state.ctrlCursorActive());
     QCOMPARE(state.lastNx(), 0.5);
     QCOMPARE(state.lastNy(), 0.5);
 
@@ -63,6 +65,7 @@ void CursorStateTest::mouseMoveNormalizesAndTracksLastPosition()
     QVERIFY(!first.hideCursor);
     QVERIFY(!first.lolCursor);
     QVERIFY(!first.attackCursor);
+    QVERIFY(!first.ctrlCursor);
     QCOMPARE(state.lastNx(), 0.25);
     QCOMPARE(state.lastNy(), 0.5);
     QCOMPARE(state.showSize(), QSize(1000, 1000));
@@ -206,6 +209,56 @@ void CursorStateTest::cursorStyleAndAttackInvariants()
     QCOMPARE(attackHidden.ny, 0.5);
 }
 
+void CursorStateTest::ctrlCursorInvariants()
+{
+    CursorState state;
+    state.onMouseMove(QPointF(250, 500), QSize(1000, 1000), QSize(1000, 1000));
+
+    // 非隐藏 + 非 lol：Ctrl 状态被记录但不主动下发
+    const CursorFrame ctrlPlain = state.onCtrlCursorChanged(true);
+    QVERIFY(!ctrlPlain.valid);
+    QVERIFY(state.ctrlCursorActive());
+
+    // 打开 lol 样式：刷新帧带上已记录的 Ctrl 状态
+    const CursorFrame styleOn = state.onCursorStyleChanged(true);
+    QVERIFY(styleOn.valid);
+    QVERIFY(styleOn.lolCursor);
+    QVERIFY(styleOn.ctrlCursor);
+    QCOMPARE(styleOn.nx, 0.25);
+    QCOMPARE(styleOn.ny, 0.5);
+
+    // lol 样式下 Ctrl 切换：按最近坐标下发
+    const CursorFrame ctrlLol = state.onCtrlCursorChanged(false);
+    QVERIFY(ctrlLol.valid);
+    QVERIFY(ctrlLol.lolCursor);
+    QVERIFY(!ctrlLol.ctrlCursor);
+    QVERIFY(!state.ctrlCursorActive());
+    QCOMPARE(ctrlLol.nx, 0.25);
+    QCOMPARE(ctrlLol.ny, 0.5);
+
+    // 关闭 lol 样式：同时清除 Ctrl 状态，并原地刷新
+    state.onCtrlCursorChanged(true);
+    const CursorFrame styleOff = state.onCursorStyleChanged(false);
+    QVERIFY(styleOff.valid);
+    QVERIFY(!styleOff.lolCursor);
+    QVERIFY(!styleOff.ctrlCursor);
+    QVERIFY(!state.ctrlCursorActive());
+
+    // 隐藏模式下 Ctrl 切换：按中心点下发
+    FakeCursorHost host;
+    CursorState hiddenState(&host);
+    hiddenState.onMouseMove(QPointF(250, 500), QSize(1000, 1000), QSize(1000, 1000));
+    hiddenState.onCursorStyleChanged(true);
+    hiddenState.onHideCursorChanged(true);
+    const CursorFrame ctrlHidden = hiddenState.onCtrlCursorChanged(true);
+    QVERIFY(ctrlHidden.valid);
+    QVERIFY(ctrlHidden.hideCursor);
+    QVERIFY(ctrlHidden.lolCursor);
+    QVERIFY(ctrlHidden.ctrlCursor);
+    QCOMPARE(ctrlHidden.nx, 0.5);
+    QCOMPARE(ctrlHidden.ny, 0.5);
+}
+
 void CursorStateTest::fakeHostRecordsQueries()
 {
     FakeCursorHost host;
@@ -218,27 +271,30 @@ void CursorStateTest::fakeHostRecordsQueries()
     state.onHideCursorChanged(true);
     QCOMPARE(host.calls, 3);
 
-    // 鼠标移动/样式/普攻转换不触碰宿主
+    // 鼠标移动/样式/普攻/Ctrl 转换不触碰宿主
     state.onMouseMove(QPointF(10, 10), QSize(100, 100), QSize(100, 100));
     state.onCursorStyleChanged(true);
     state.onAttackCursorChanged(true);
+    state.onCtrlCursorChanged(true);
     QCOMPARE(host.calls, 3);
 }
 
 void CursorStateTest::cursorFlagsEncoding()
 {
-    QCOMPARE(mouseprotocol::encodeCursorFlags(false, false, false), quint32(0));
-    QCOMPARE(mouseprotocol::encodeCursorFlags(true, false, false), quint32(0x1));
-    QCOMPARE(mouseprotocol::encodeCursorFlags(false, true, false), quint32(0x8));
-    QCOMPARE(mouseprotocol::encodeCursorFlags(false, true, true), quint32(0x18));
-    // 未启用 lol 样式时 attack 位不置位
-    QCOMPARE(mouseprotocol::encodeCursorFlags(false, false, true), quint32(0));
-    QCOMPARE(mouseprotocol::encodeCursorFlags(true, true, true), quint32(0x19));
+    QCOMPARE(mouseprotocol::encodeCursorFlags(false, false, false, false), quint32(0));
+    QCOMPARE(mouseprotocol::encodeCursorFlags(true, false, false, false), quint32(0x1));
+    QCOMPARE(mouseprotocol::encodeCursorFlags(false, true, false, false), quint32(0x8));
+    QCOMPARE(mouseprotocol::encodeCursorFlags(false, true, true, false), quint32(0x18));
+    QCOMPARE(mouseprotocol::encodeCursorFlags(false, true, false, true), quint32(0x48));
+    QCOMPARE(mouseprotocol::encodeCursorFlags(false, true, true, true), quint32(0x58));
+    // 未启用 lol 样式时 attack / ctrl 位不置位
+    QCOMPARE(mouseprotocol::encodeCursorFlags(false, false, true, true), quint32(0));
+    QCOMPARE(mouseprotocol::encodeCursorFlags(true, true, true, true), quint32(0x59));
 }
 
 void CursorStateTest::cursorPacketEncoding()
 {
-    const QByteArray data = mouseprotocol::encodeCursorPacket(0.25, 0.5, 0x19);
+    const QByteArray data = mouseprotocol::encodeCursorPacket(0.25, 0.5, 0x59);
     QCOMPARE(data.size(), mouseprotocol::kCursorPacketSize);
     QCOMPARE(data.size(), 12);
 
@@ -251,7 +307,7 @@ void CursorStateTest::cursorPacketEncoding()
     stream >> x >> y >> flags;
     QVERIFY(qAbs(x - 0.25f) < 1e-6f);
     QVERIFY(qAbs(y - 0.5f) < 1e-6f);
-    QCOMPARE(flags, quint32(0x19));
+    QCOMPARE(flags, quint32(0x59));
 
     mouseprotocol::EncodedCursor cursor;
     cursor.x = 0.75;
@@ -259,8 +315,9 @@ void CursorStateTest::cursorPacketEncoding()
     cursor.hideCursor = true;
     cursor.lolCursor = true;
     cursor.attackCursor = true;
+    cursor.ctrlCursor = true;
     const QByteArray fromStruct = mouseprotocol::encodeCursorPacket(cursor);
-    QCOMPARE(fromStruct, mouseprotocol::encodeCursorPacket(0.75, 0.125, 0x19));
+    QCOMPARE(fromStruct, mouseprotocol::encodeCursorPacket(0.75, 0.125, 0x59));
 }
 
 void CursorStateTest::foregroundLineParsing()
