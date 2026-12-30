@@ -3,7 +3,7 @@
 	url = git@github.com:hikyuu/QtScrcpyCore.git
 [submodule "android-mouse-cursor"]
 	path = android-mouse-cursor
-	url = D:/workspace/android-mouse-cursor
+	url = https://github.com/hikyuu/android-mouse-cursor.git
 [submodule "third_party/scrcpy"]
 	path = third_party/scrcpy
 	url = https://github.com/Genymobile/scrcpy.git
