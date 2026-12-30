@@ -82,20 +82,19 @@
     },
     {
       "comment": "召唤师技能1",
-      "type": "KMT_CLICK_MULTI",
+      "type": "KMT_MOBA_SKILL",
       "key": "Key_D",
-      "clickNodes": [
-        {
-          "delay": 0,
-          "pos": {"x": 0.552907, "y": 0.893543}
-        }
-      ]
+      "pos": {"x": 0.552907, "y": 0.893543},
+      "quickCast": true,
+      "speedRatio": 3
     },
     {
       "comment": "召唤师技能2",
+      "type": "KMT_MOBA_SKILL",
       "key": "Key_F",
-      "type": "KMT_CLICK",
-      "pos": {"x": 0.619186, "y": 0.890925}
+      "pos": {"x": 0.619186, "y": 0.890925},
+      "quickCast": true,
+      "speedRatio": 3
     },
     {
       "comment": "主动装备",
@@ -165,8 +164,8 @@
       "key": "Key_W",
       "modifier": "Key_Alt",
       "pos": {
-        "x": 0.75,
-        "y": 0.65
+        "x": 0.713008,
+        "y": 0.711645
       },
       "switchMap": false
     },
@@ -175,7 +174,7 @@
       "type": "KMT_CLICK",
       "key": "Key_E",
       "modifier": "Key_Alt",
-      "pos": {"x": 0.852571, "y": 0.562607},
+      "pos": {"x": 0.768557, "y": 0.631932},
       "switchMap": false
     },
     {
@@ -211,6 +210,14 @@
       "type": "KMT_CLICK",
       "key": "Key_F3",
       "pos": {"x": 0.939535, "y": 0.296684},
+      "switchMap": false
+    },
+    {
+      "comment": "打气表情",
+      "type": "KMT_CLICK",
+      "key": "Key_G",
+      "pos": {"x": 0.875462, "y": 0.112754},
+      "radius": 0.025,
       "switchMap": false
     },
     {

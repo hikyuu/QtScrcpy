@@ -263,8 +263,10 @@ target_include_directories(${PROJECT_NAME} PRIVATE uibase)
 target_include_directories(${PROJECT_NAME} PRIVATE ui)
 target_include_directories(${PROJECT_NAME} PRIVATE render)
 target_include_directories(${PROJECT_NAME} PRIVATE cli)
-# MaskWidget（UI 侧遮罩层）只读访问已解析的 KeyMap
+# MaskWidget（UI 侧遮罩层）只读访问已解析的 KeyMap，并复用游戏手势的映射几何
 target_include_directories(${PROJECT_NAME} PRIVATE
+    QtScrcpyCore/src/device/controller/inputconvert
+    QtScrcpyCore/src/device/controller/inputconvert/game
     QtScrcpyCore/src/device/controller/inputconvert/keymap
     QtScrcpyCore/src/device/android
 )
@@ -306,6 +308,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sndcpy/sndcpy.bat" "${QSC_BIN_OUTPUT_PATH}"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sndcpy/sndcpy.apk" "${QSC_BIN_OUTPUT_PATH}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/mousecursor/mouse-cursor.apk" "${QSC_BIN_OUTPUT_PATH}"
     )
 endif()
 
@@ -322,6 +325,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/../config/config.ini" "${MACOS_BUNDLE_PATH}/MacOS/config/config.ini"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sndcpy/sndcpy.sh" "${MACOS_BUNDLE_PATH}/MacOS"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sndcpy/sndcpy.apk" "${MACOS_BUNDLE_PATH}/MacOS"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/mousecursor/mouse-cursor.apk" "${MACOS_BUNDLE_PATH}/MacOS"
     )
 
     # Step 2. ues MACOSX_PACKAGE_LOCATION copy icns to Resources
@@ -354,6 +358,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sndcpy/sndcpy.sh" "${QSC_BIN_OUTPUT_PATH}"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sndcpy/sndcpy.apk" "${QSC_BIN_OUTPUT_PATH}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/mousecursor/mouse-cursor.apk" "${QSC_BIN_OUTPUT_PATH}"
     )
 
     set(THREADS_PREFER_PTHREAD_FLAG ON)
