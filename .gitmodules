@@ -4,3 +4,6 @@
 [submodule "android-mouse-cursor"]
 	path = android-mouse-cursor
 	url = D:/workspace/android-mouse-cursor
+[submodule "third_party/scrcpy"]
+	path = third_party/scrcpy
+	url = https://github.com/Genymobile/scrcpy.git
