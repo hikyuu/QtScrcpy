@@ -40,6 +40,7 @@ private slots:
     void parseNewScriptReplacesOldNodes();
     void bindingForKeyFallsBackThroughModifiers();
     void mobaAndSteerWheelSettings();
+    void mobaSkillQuickCastCombo();
     void mobaWheelCancelSkillRoutesByKey();
     void scriptMetadataMobaAndPackages();
     void repositoryScriptsParse();
@@ -346,6 +347,72 @@ void KeyMapTest::mobaAndSteerWheelSettings()
     const KeyMap::KeyMapNode *steerByKey = result.keyMap.bindingForKey(Qt::Key_Left, Qt::NoModifier);
     QVERIFY(steerByKey);
     QVERIFY(steerByKey->type == KeyMap::KMT_STEER_WHEEL);
+}
+
+void KeyMapTest::mobaSkillQuickCastCombo()
+{
+    const KeyMap::ParseResult result = KeyMap::parse(QString::fromLatin1(R"json({
+      "switchKey": "Key_Return",
+      "keyMapNodes": [
+        { "type": "KMT_MOBA_SKILL", "key": "Key_Q", "pos": {"x": 0.7, "y": 0.8},
+          "quickCastKey": "Key_Q", "quickCastModifier": "Key_Shift" },
+        { "type": "KMT_MOBA_SKILL", "key": "Key_E", "pos": {"x": 0.8, "y": 0.7},
+          "quickCastKey": "Key_Z", "quickCastModifier": ["Key_Control", "Key_Alt"] }
+      ]
+    })json"));
+    QVERIFY2(result.ok, qPrintable(result.error));
+    QVERIFY2(result.warnings.isEmpty(), qPrintable(result.warnings.join('\n')));
+
+    const KeyMap::KeyMapNode *skill = result.keyMap.nodeForKey(Qt::Key_Q);
+    QVERIFY(skill);
+    QCOMPARE(skill->type, KeyMap::KMT_MOBA_SKILL);
+    QCOMPARE(skill->data.mobaSkill.quickCastKeyNode.type, KeyMap::AT_KEY);
+    QCOMPARE(skill->data.mobaSkill.quickCastKeyNode.key, static_cast<int>(Qt::Key_Q) + static_cast<int>(Qt::ShiftModifier));
+    QCOMPARE(skill->data.mobaSkill.quickCastKeyNode.modifier, static_cast<int>(Qt::ShiftModifier));
+
+    // 快速施法组合键要求修饰掩码精确匹配，Meta 等无关修饰位被忽略
+    QVERIFY(!result.keyMap.quickCastNodeForKey(Qt::Key_Q, Qt::NoModifier));
+    QVERIFY(result.keyMap.quickCastNodeForKey(Qt::Key_Q, Qt::ShiftModifier) == skill);
+    QVERIFY(result.keyMap.quickCastNodeForKey(Qt::Key_Q, Qt::ShiftModifier | Qt::MetaModifier) == skill);
+    QVERIFY(!result.keyMap.quickCastNodeForKey(Qt::Key_Q, Qt::ControlModifier | Qt::ShiftModifier));
+
+    // 无修饰键的快速施法键只响应无修饰按下
+    const KeyMap::KeyMapNode *multiModifier = result.keyMap.quickCastNodeForKey(
+        Qt::Key_Z, Qt::ControlModifier | Qt::AltModifier);
+    QVERIFY(multiModifier);
+    QCOMPARE(multiModifier->data.mobaSkill.keyNode.key, static_cast<int>(Qt::Key_E));
+    QVERIFY(!result.keyMap.quickCastNodeForKey(Qt::Key_Z, Qt::ControlModifier));
+    QVERIFY(!result.keyMap.nodeForKey(Qt::Key_Z));
+
+    // 非法/冲突配置只告警并忽略快速施法绑定，不影响基础技能节点
+    const KeyMap::ParseResult invalid = KeyMap::parse(QString::fromLatin1(R"json({
+      "switchKey": "Key_Return",
+      "keyMapNodes": [
+        { "type": "KMT_CLICK", "key": "Key_X", "pos": {"x": 0.1, "y": 0.1} },
+        { "type": "KMT_MOBA_SKILL", "key": "Key_Q", "pos": {"x": 0.7, "y": 0.8},
+          "quickCastKey": "LeftButton", "quickCastModifier": "Key_Shift" },
+        { "type": "KMT_MOBA_SKILL", "key": "Key_W", "pos": {"x": 0.7, "y": 0.8},
+          "quickCastKey": "Key_W" },
+        { "type": "KMT_MOBA_SKILL", "key": "Key_E", "pos": {"x": 0.7, "y": 0.8},
+          "quickCastKey": "Key_X" },
+        { "type": "KMT_MOBA_SKILL", "key": "Key_R", "pos": {"x": 0.7, "y": 0.8},
+          "quickCastKey": "Key_R", "quickCastModifier": "Key_F13" },
+        { "type": "KMT_MOBA_SKILL", "key": "Key_T", "pos": {"x": 0.7, "y": 0.8},
+          "quickCastModifier": "Key_Shift" }
+      ]
+    })json"));
+    QVERIFY(invalid.ok);
+    QVERIFY(!invalid.warnings.isEmpty());
+    QVERIFY(invalid.keyMap.nodeForKey(Qt::Key_Q));
+    QVERIFY(invalid.keyMap.nodeForKey(Qt::Key_W));
+    QVERIFY(invalid.keyMap.nodeForKey(Qt::Key_E));
+    QVERIFY(invalid.keyMap.nodeForKey(Qt::Key_R));
+    QVERIFY(invalid.keyMap.nodeForKey(Qt::Key_T));
+    QVERIFY(!invalid.keyMap.quickCastNodeForKey(Qt::Key_Q, Qt::ShiftModifier));
+    QVERIFY(!invalid.keyMap.quickCastNodeForKey(Qt::Key_W, Qt::NoModifier));
+    QVERIFY(!invalid.keyMap.quickCastNodeForKey(Qt::Key_X, Qt::NoModifier));
+    QVERIFY(!invalid.keyMap.quickCastNodeForKey(Qt::Key_R, Qt::NoModifier));
+    QVERIFY(!invalid.keyMap.quickCastNodeForKey(Qt::Key_T, Qt::ShiftModifier));
 }
 
 void KeyMapTest::mobaWheelCancelSkillRoutesByKey()

@@ -32,6 +32,7 @@
                 "x": 0.7157332839506172,
                 "y": 0.879581
             },
+            "quickCastKey": "Key_Z",
             "speedRatio": 3.3,
             "type": "KMT_MOBA_SKILL"
         },
@@ -42,6 +43,7 @@
                 "x": 0.752326,
                 "y": 0.782723
             },
+            "quickCastKey": "Key_X",
             "speedRatio": 3.3,
             "type": "KMT_MOBA_SKILL"
         },
@@ -52,6 +54,7 @@
                 "x": 0.807558,
                 "y": 0.710297
             },
+            "quickCastKey": "Key_C",
             "speedRatio": 3.3,
             "type": "KMT_MOBA_SKILL"
         },
@@ -62,45 +65,9 @@
                 "x": 0.8705637037037036,
                 "y": 0.6572817037037038
             },
+            "quickCastKey": "Key_V",
             "speedRatio": 3.3,
             "type": "KMT_MOBA_SKILL"
-        },
-        {
-            "comment": "快速施法1",
-            "key": "Key_Z",
-            "pos": {
-                "x": 0.715116,
-                "y": 0.879581
-            },
-            "switchMap": false,
-            "type": "KMT_CLICK"
-        },
-        {
-            "comment": "快速施法2",
-            "key": "Key_X",
-            "pos": {
-                "x": 0.752326,
-                "y": 0.782723
-            },
-            "type": "KMT_CLICK"
-        },
-        {
-            "comment": "快速施法3",
-            "key": "Key_C",
-            "pos": {
-                "x": 0.807558,
-                "y": 0.710297
-            },
-            "type": "KMT_CLICK"
-        },
-        {
-            "comment": "快速施法4",
-            "key": "Key_V",
-            "pos": {
-                "x": 0.8699464197530864,
-                "y": 0.6563557777777779
-            },
-            "type": "KMT_CLICK"
         },
         {
             "comment": "回城",

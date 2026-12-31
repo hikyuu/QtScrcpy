@@ -145,10 +145,22 @@ void paintNode(QPainter &painter, const PaintContext &ctx, const KeyMap::KeyMapN
         }
         break;
     }
-    case KeyMap::KMT_MOBA_SKILL:
+    case KeyMap::KMT_MOBA_SKILL: {
         // KMT_MOBA_SKILL（回城、召唤师技能、插眼等）落点在 keyNode.pos
-        drawClickNode(painter, size, item.data.mobaSkill.keyNode);
+        const auto &skill = item.data.mobaSkill;
+        const KeyMap::KeyNode &node = skill.keyNode;
+        const double normRadius = node.radius > 0.0 ? node.radius : 0.015;
+        const int radius = qMax(6, qRound(normRadius * qMax(size.width(), size.height())));
+        QString label = KeyMapRenderer::keyNodeText(node);
+        if (skill.quickCastKeyNode.type == KeyMap::AT_KEY) {
+            label += QStringLiteral("\n") + KeyMapRenderer::keyNodeText(skill.quickCastKeyNode);
+        }
+        if (skill.quickCast) {
+            label += QStringLiteral("\n快速");
+        }
+        drawKeyCircle(painter, size, node.pos, radius, label);
         break;
+    }
     case KeyMap::KMT_BURST_CLICK: {
         const auto &node = item.data.burstClick.keyNode;
         const double normRadius = node.radius > 0.0 ? node.radius : 0.015;

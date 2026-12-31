@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QVector>
 
 #include "keycapturebutton.h"
 #include "keymapdocument.h"
@@ -195,6 +196,60 @@ void KeyMapEditorForm::addComboRow(const QString &label, int nodeIndex, const QS
     m_layout->addRow(label, combo);
 }
 
+void KeyMapEditorForm::addModifierRow(const QString &label, int nodeIndex, const QString &field)
+{
+    const QJsonValue value = scalarValue(nodeIndex, field);
+    QStringList current;
+    if (value.isString()) {
+        current << value.toString();
+    } else if (value.isArray()) {
+        const QJsonArray array = value.toArray();
+        for (const QJsonValue &item : array) {
+            if (item.isString()) {
+                current << item.toString();
+            }
+        }
+    }
+
+    QWidget *container = new QWidget(m_widgetParent);
+    QHBoxLayout *layout = new QHBoxLayout(container);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(8);
+
+    const QStringList keyNames = { QStringLiteral("Key_Shift"), QStringLiteral("Key_Control"), QStringLiteral("Key_Alt") };
+    const QStringList texts = { QStringLiteral("Shift"), QStringLiteral("Ctrl"), QStringLiteral("Alt") };
+    QVector<QCheckBox *> boxes;
+    for (int i = 0; i < keyNames.size(); ++i) {
+        QCheckBox *box = new QCheckBox(texts.at(i), container);
+        box->setChecked(current.contains(keyNames.at(i)));
+        layout->addWidget(box);
+        boxes.append(box);
+        connect(box, &QCheckBox::toggled, this, [this, nodeIndex, field, boxes, keyNames](bool) {
+            QStringList selected;
+            for (int j = 0; j < boxes.size(); ++j) {
+                if (boxes.at(j)->isChecked()) {
+                    selected << keyNames.at(j);
+                }
+            }
+            updateNode(nodeIndex, [field, selected](QJsonObject &n) {
+                if (selected.isEmpty()) {
+                    n.remove(field);
+                } else if (selected.size() == 1) {
+                    n.insert(field, selected.first());
+                } else {
+                    QJsonArray arr;
+                    for (const QString &name : selected) {
+                        arr.append(name);
+                    }
+                    n.insert(field, arr);
+                }
+            });
+            refreshParseNow();
+        });
+    }
+    m_layout->addRow(label, container);
+}
+
 void KeyMapEditorForm::addGlobalForm(const KeyMapDocument &doc)
 {
     m_layout->addRow(new QLabel(QStringLiteral("全局设置"), m_widgetParent));
@@ -323,6 +378,8 @@ void KeyMapEditorForm::addNodeForm(const KeyMapDocument &doc, int nodeIndex)
         addDoubleRow(QStringLiteral("灵敏度 %1").arg(ratioField), nodeIndex, ratioField, 3.3, 3);
         addBoolRow(QStringLiteral("停止移动 stopMove"), nodeIndex, QStringLiteral("stopMove"));
         addBoolRow(QStringLiteral("快速施法 quickCast"), nodeIndex, QStringLiteral("quickCast"));
+        addKeyRow(QStringLiteral("快速施法键 quickCastKey"), nodeIndex, QStringLiteral("quickCastKey"), true);
+        addModifierRow(QStringLiteral("快速施法修饰键 quickCastModifier"), nodeIndex, QStringLiteral("quickCastModifier"));
     } else if (type == QStringLiteral("KMT_BURST_CLICK")) {
         addKeyRow(QStringLiteral("绑定按键 key"), nodeIndex, QStringLiteral("key"), false);
         addPointRow(QStringLiteral("位置 pos"), nodeIndex, QStringLiteral("pos"));

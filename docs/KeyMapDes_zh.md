@@ -74,3 +74,13 @@
     
 
     
+
+- KMT_MOBA_SKILL MOBA 技能节点，支持为该技能额外配置快速施法组合键
+    - key 要映射的技能按键码
+    - pos 技能按钮的位置
+    - speedRatio / skillRatio 技能施法灵敏度
+    - stopMove 施法前是否停止移动
+    - quickCast 基础按键是否直接快速施法（不经过瞄准拖动）
+    - quickCastKey 可选的快速施法按键码（仅键盘键）；按下时强制按快速施法处理
+    - quickCastModifier 可选修饰键，可写字符串或数组，支持 `Key_Shift`、`Key_Control`、`Key_Alt`；命中组合键时修饰掩码需完全一致
+    - 示例：`"quickCastKey": "Key_Q", "quickCastModifier": ["Key_Shift"]` 表示 `Shift+Q` 快速施法，`Q` 仍按 `quickCast` 配置工作

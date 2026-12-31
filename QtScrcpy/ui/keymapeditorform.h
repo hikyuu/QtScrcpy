@@ -54,6 +54,7 @@ private:
     void addBoolRow(const QString &label, int nodeIndex, const QString &field, bool defaultValue = false);
     void addComboRow(const QString &label, int nodeIndex, const QString &field, const QStringList &values,
                      const QString &defaultValue);
+    void addModifierRow(const QString &label, int nodeIndex, const QString &field);
     void addGlobalForm(const KeyMapDocument &doc);
     void addNodeForm(const KeyMapDocument &doc, int nodeIndex);
 

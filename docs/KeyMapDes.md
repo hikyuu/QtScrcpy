@@ -84,3 +84,13 @@ Description of the unique attributes of different key mapping types:
     -rightOffset After pressing the right direction key, drag it to the right offset of the center to the right of the centerPos position
     -upOffset After pressing the up arrow key, drag it to the upper offset position horizontally relative to the centerPos position
     -downOffset Press the down arrow key and drag it to the downOffset position horizontally relative to the centerPos position
+
+-KMT_MOBA_SKILL MOBA skill node with an optional quick-cast key combination
+    -key Skill key code to be mapped
+    -pos Position of the skill button
+    -speedRatio / skillRatio Casting sensitivity
+    -stopMove Whether to stop moving before casting
+    -quickCast Whether the base key casts immediately without aiming drag
+    -quickCastKey Optional quick-cast keyboard key; pressing it always casts immediately
+    -quickCastModifier Optional modifier key, string or array of `Key_Shift`, `Key_Control`, `Key_Alt`; the modifier mask must match exactly
+    -Example: `"quickCastKey": "Key_Q", "quickCastModifier": ["Key_Shift"]` makes `Shift+Q` quick cast while `Q` keeps the `quickCast` setting
