@@ -199,8 +199,10 @@ void KeyMapEditorTest::clickInsideLargeCircleSelectsAndDrags()
     QMouseEvent moveEvent(QEvent::MouseMove, QPointF(384, 300), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
     QApplication::sendEvent(&overlay, &moveEvent);
     QCoreApplication::processEvents();
+    overlay.grab(); // 拖拽预览渲染路径
     QTest::mouseRelease(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(384, 300));
     QCoreApplication::processEvents();
+    overlay.grab();
 
     QPushButton *saveButton = findButton(&overlay, QStringLiteral("保存"));
     QVERIFY(saveButton);

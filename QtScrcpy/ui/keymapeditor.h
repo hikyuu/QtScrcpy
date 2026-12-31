@@ -106,6 +106,9 @@ private:
     void updateStatus();
     void refreshParseNow();
     void scheduleParseRefresh();
+    // 拖拽期间避免整份脚本反复 parse/写日志：base 不含选中节点，选中节点单独一份并原地更新位置
+    bool beginDragPreview(int nodeIndex);
+    void updateDragPreview(int nodeIndex, const QString &field, int subIndex);
 
     static QString displayKeyName(const QString &name);
 
@@ -132,6 +135,10 @@ private:
     QVector<QJsonObject> m_undoStack;
     QJsonObject m_parseRoot;
     KeyMap::ParseResult m_parseResult;
+    KeyMap::ParseResult m_dragBaseResult;
+    KeyMap::ParseResult m_dragNodeResult;
+    bool m_dragPreviewPrepared = false;
+    bool m_dragPreviewActive = false;
     QTimer *m_parseTimer = nullptr;
     bool m_parseDirty = false;
 

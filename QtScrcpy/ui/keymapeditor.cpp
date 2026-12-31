@@ -54,6 +54,12 @@ QString keyDisplayName(const QString &name)
     return name;
 }
 
+KeyMap::KeyMapType keyMapTypeFromName(const QString &name)
+{
+    const QMetaEnum typeEnum = QMetaEnum::fromType<KeyMap::KeyMapType>();
+    return static_cast<KeyMap::KeyMapType>(typeEnum.keyToValue(name.toLatin1().constData()));
+}
+
 } // namespace
 
 // 按键捕获按钮：点击进入捕获态，接收下一次键盘/鼠标按键并发出枚举名（如 Key_A / LeftButton）
@@ -745,6 +751,124 @@ bool KeyMapEditorOverlay::handlePos(int nodeIndex, const QString &field, int sub
     return true;
 }
 
+bool KeyMapEditorOverlay::beginDragPreview(int nodeIndex)
+{
+    m_dragBaseResult = KeyMap::ParseResult();
+    m_dragNodeResult = KeyMap::ParseResult();
+    if (nodeIndex == -1) {
+        QJsonObject root = m_doc.root();
+        if (!root.contains(QStringLiteral("switchKey"))) {
+            return false;
+        }
+        root.remove(QStringLiteral("mouseMoveMap"));
+        KeyMapDocument baseDoc;
+        baseDoc.setRoot(root);
+        m_dragBaseResult = KeyMap::parse(baseDoc.toJson());
+        return m_dragBaseResult.ok;
+    }
+    if (nodeIndex < 0 || nodeIndex >= m_doc.nodeCount()) {
+        return false;
+    }
+
+    KeyMapDocument baseDoc;
+    baseDoc.setRoot(m_doc.root());
+    baseDoc.removeNode(nodeIndex);
+    m_dragBaseResult = KeyMap::parse(baseDoc.toJson());
+
+    QJsonObject root = m_doc.root();
+    QJsonObject singleRoot;
+    if (root.contains(QStringLiteral("switchKey"))) {
+        singleRoot.insert(QStringLiteral("switchKey"), root.value(QStringLiteral("switchKey")));
+    }
+    QJsonArray singleNodes;
+    singleNodes.append(m_doc.node(nodeIndex));
+    singleRoot.insert(QStringLiteral("keyMapNodes"), singleNodes);
+    KeyMapDocument nodeDoc;
+    nodeDoc.setRoot(singleRoot);
+    m_dragNodeResult = KeyMap::parse(nodeDoc.toJson());
+    return m_dragBaseResult.ok && m_dragNodeResult.ok;
+}
+
+void KeyMapEditorOverlay::updateDragPreview(int nodeIndex, const QString &field, int subIndex)
+{
+    if (nodeIndex < 0 || nodeIndex >= m_doc.nodeCount() || !m_dragNodeResult.ok) {
+        return;
+    }
+    QPointF pos;
+    if (!handlePos(nodeIndex, field, subIndex, &pos)) {
+        return;
+    }
+    const QJsonObject node = m_doc.node(nodeIndex);
+    const KeyMap::KeyMapType type = keyMapTypeFromName(node.value(QStringLiteral("type")).toString());
+    const QVector<const KeyMap::KeyMapNode *> nodes = m_dragNodeResult.keyMap.nodesOfType(type);
+    if (nodes.isEmpty()) {
+        return;
+    }
+    // m_dragNodeResult 是编辑器自己持有的解析结果副本，仅用于拖拽期实时预览；
+    // 位置改动不影响 KeyMap 的反查表，拖拽结束后仍以重新 parse 的结果为准。
+    KeyMap::KeyMapNode *parsed = const_cast<KeyMap::KeyMapNode *>(nodes.first());
+    switch (parsed->type) {
+    case KeyMap::KMT_CLICK:
+        parsed->data.click.keyNode.pos = pos;
+        break;
+    case KeyMap::KMT_CLICK_TWICE:
+        parsed->data.clickTwice.keyNode.pos = pos;
+        break;
+    case KeyMap::KMT_CLICK_MULTI:
+        if (field == QStringLiteral("clickNodes") && subIndex >= 0
+            && subIndex < parsed->data.clickMulti.keyNode.delayClickNodesCount) {
+            parsed->data.clickMulti.keyNode.delayClickNodes[subIndex].pos = pos;
+        }
+        break;
+    case KeyMap::KMT_STEER_WHEEL:
+        parsed->data.steerWheel.centerPos = pos;
+        break;
+    case KeyMap::KMT_DRAG:
+        if (field == QStringLiteral("startPos")) {
+            parsed->data.drag.keyNode.pos = pos;
+        } else if (field == QStringLiteral("endPos")) {
+            parsed->data.drag.keyNode.extendPos = pos;
+        }
+        break;
+    case KeyMap::KMT_ROTARY_TABLE:
+        parsed->data.rotaryTable.keyNode.pos = pos;
+        break;
+    case KeyMap::KMT_PRESS_RELEASE:
+        if (field == QStringLiteral("pressPos")) {
+            parsed->data.pressRelease.pressPos = pos;
+        } else if (field == QStringLiteral("releasePos")) {
+            parsed->data.pressRelease.releasePos = pos;
+        }
+        break;
+    case KeyMap::KMT_MOBA_WHEEL:
+        if (field == QStringLiteral("wheelCenterPos")) {
+            parsed->data.mobaWheel.wheelPos = pos;
+        } else if (field == QStringLiteral("characterCenterPos")) {
+            parsed->data.mobaWheel.centerPos = pos;
+        } else if (field == QStringLiteral("skillCancelPos")) {
+            parsed->data.mobaWheel.cancelSkill.pos = pos;
+        }
+        break;
+    case KeyMap::KMT_MOBA_SKILL:
+        parsed->data.mobaSkill.keyNode.pos = pos;
+        break;
+    case KeyMap::KMT_BURST_CLICK:
+        parsed->data.burstClick.keyNode.pos = pos;
+        break;
+    case KeyMap::KMT_MOBA_ATTACK:
+        if (field == QStringLiteral("attackPos") || field == QStringLiteral("pos")) {
+            parsed->data.mobaAttack.attackPos = pos;
+        } else if (field == QStringLiteral("minionPos")) {
+            parsed->data.mobaAttack.minionPos = pos;
+        } else if (field == QStringLiteral("towerPos")) {
+            parsed->data.mobaAttack.towerPos = pos;
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 void KeyMapEditorOverlay::setHandlePos(int nodeIndex, const QString &field, int subIndex, const QPointF &pos,
                                        bool pushUndoFlag)
 {
@@ -773,7 +897,15 @@ void KeyMapEditorOverlay::setHandlePos(int nodeIndex, const QString &field, int 
         }
         m_doc.setNode(nodeIndex, node);
     }
-    refreshAfterMutation(false);
+    if (m_dragging) {
+        if (!m_dragPreviewActive) {
+            refreshParseNow();
+        } else {
+            update();
+        }
+    } else {
+        refreshAfterMutation(false);
+    }
 }
 
 QLineEdit *KeyMapEditorOverlay::addTextRow(const QString &label, int nodeIndex, const QString &field)
@@ -1154,8 +1286,32 @@ void KeyMapEditorOverlay::paintEvent(QPaintEvent *event)
     painter.save();
     painter.setClipRect(m_videoRect);
     painter.translate(m_videoRect.topLeft());
-    if (m_parseResult.ok) {
-        KeyMapRenderer::paint(painter, m_videoRect.size(), m_parseResult.keyMap);
+    const QSize videoSize = m_videoRect.size();
+    if (m_dragPreviewActive) {
+        // 拖拽中：其余节点用不含选中节点的底图，选中节点用原地更新位置的预览层，
+        // 避免每次鼠标移动都整份 parse + 写日志，保证绘制与选中圈同步刷新
+        if (m_dragBaseResult.ok) {
+            KeyMapRenderer::paint(painter, videoSize, m_dragBaseResult.keyMap);
+        }
+        if (m_dragNode >= 0 && m_dragNodeResult.ok) {
+            KeyMapRenderer::paint(painter, videoSize, m_dragNodeResult.keyMap);
+        }
+        if (m_dragNode == -1) {
+            QPointF pos;
+            if (handlePos(-1, m_dragField, -1, &pos)) {
+                const QPointF center(pos.x() * videoSize.width(), pos.y() * videoSize.height());
+                const int radius = qMax(6, qRound(0.018 * qMin(videoSize.width(), videoSize.height())));
+                painter.setPen(QPen(QColor(80, 180, 255, 255), 2));
+                painter.setBrush(QBrush(QColor(0, 0, 0, 100)));
+                painter.drawEllipse(center, radius, radius);
+                painter.setPen(QPen(QColor(80, 180, 255, 230)));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawText(QRect(qRound(center.x()) - 60, qRound(center.y()) + radius + 2, 120, 20),
+                                 Qt::AlignCenter, QStringLiteral("视角起点"));
+            }
+        }
+    } else if (m_parseResult.ok) {
+        KeyMapRenderer::paint(painter, videoSize, m_parseResult.keyMap);
     }
     painter.restore();
 
@@ -1223,6 +1379,8 @@ void KeyMapEditorOverlay::mousePressEvent(QMouseEvent *event)
                        (mousePos.y() - m_videoRect.top()) / double(m_videoRect.height()));
     m_dragging = true;
     m_dragUndoPushed = false;
+    m_dragPreviewPrepared = false;
+    m_dragPreviewActive = false;
     m_dragNode = hit.nodeIndex;
     m_dragField = hit.field;
     m_dragSubIndex = hit.subIndex;
@@ -1245,7 +1403,15 @@ void KeyMapEditorOverlay::mouseMoveEvent(QMouseEvent *event)
     const QPointF norm((event->pos().x() - m_videoRect.left()) / double(m_videoRect.width()),
                        (event->pos().y() - m_videoRect.top()) / double(m_videoRect.height()));
     const QPointF target = KeyMapDocument::clampPos(norm + m_dragOffset);
+    if (!m_dragPreviewPrepared) {
+        m_dragPreviewPrepared = true;
+        m_dragPreviewActive = beginDragPreview(m_dragNode);
+    }
     setHandlePos(m_dragNode, m_dragField, m_dragSubIndex, target, !m_dragUndoPushed);
+    if (m_dragPreviewActive && m_dragNode >= 0) {
+        updateDragPreview(m_dragNode, m_dragField, m_dragSubIndex);
+    }
+    update();
     m_dragUndoPushed = true;
     event->accept();
 }
@@ -1255,6 +1421,8 @@ void KeyMapEditorOverlay::mouseReleaseEvent(QMouseEvent *event)
     event->accept();
     if (m_dragging && event->button() == Qt::LeftButton) {
         m_dragging = false;
+        m_dragPreviewPrepared = false;
+        m_dragPreviewActive = false;
         rebuildForm();
         refreshParseNow();
     }
