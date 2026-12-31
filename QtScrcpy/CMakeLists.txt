@@ -123,6 +123,14 @@ set(QC_UI_SOURCES
     ui/videoform.h
     ui/videoform.cpp
     ui/videoform.ui
+    ui/videowindowcontroller.h
+    ui/videowindowcontroller.cpp
+    ui/videoactioncontroller.h
+    ui/videoactioncontroller.cpp
+    ui/deviceinputforwarder.h
+    ui/deviceinputforwarder.cpp
+    ui/keymapoverlaycontroller.h
+    ui/keymapoverlaycontroller.cpp
     ui/maskwidget.h
     ui/maskwidget.cpp
     ui/keymaprenderer.h
@@ -133,6 +141,12 @@ set(QC_UI_SOURCES
     ui/keycapturebutton.cpp
     ui/keymapeditor.h
     ui/keymapeditor.cpp
+    ui/keymapeditorcanvas.h
+    ui/keymapeditorcanvas.cpp
+    ui/keymapeditorpanel.h
+    ui/keymapeditorpanel.cpp
+    ui/keymapeditorsession.h
+    ui/keymapeditorsession.cpp
     ui/keymapeditorform.h
     ui/keymapeditorform.cpp
     ui/keymapeditorhandles.h
@@ -147,6 +161,28 @@ set(QC_UI_SOURCES
     ui/transportclassifier.cpp
     ui/autoscriptcoordinator.h
     ui/autoscriptcoordinator.cpp
+    ui/connectparams.h
+    ui/connectparams.cpp
+    ui/logbuffer.h
+    ui/logbuffer.cpp
+    ui/devicelistmodel.h
+    ui/devicelistmodel.cpp
+    ui/adbsequencer.h
+    ui/adbsequencer.cpp
+    ui/scriptpanel.h
+    ui/scriptpanel.cpp
+    ui/widgets/simplemodewidget.h
+    ui/widgets/simplemodewidget.cpp
+    ui/widgets/simplemodewidget.ui
+    ui/widgets/startconfigwidget.h
+    ui/widgets/startconfigwidget.cpp
+    ui/widgets/startconfigwidget.ui
+    ui/widgets/usbconnectwidget.h
+    ui/widgets/usbconnectwidget.cpp
+    ui/widgets/usbconnectwidget.ui
+    ui/widgets/wirelesswidget.h
+    ui/widgets/wirelesswidget.cpp
+    ui/widgets/wirelesswidget.ui
     ui/dialog.cpp
     ui/dialog.h
     ui/dialog.ui
@@ -163,10 +199,16 @@ set(QC_GROUP_CONTROLLER
 source_group(groupcontroller FILES ${QC_GROUP_CONTROLLER})
 
 # cli（内嵌在主程序里的本地 IPC 服务端）
+set(QC_CLI_COMMON_SOURCES
+    cli/clikeys.cpp
+    cli/clicommandspec.cpp
+    cli/cliparser.cpp
+    cli/cliusage.cpp
+)
 set(QC_CLI_SOURCES
     cli/clidef.h
     cli/clicommands.h
-    cli/clicommands.cpp
+    ${QC_CLI_COMMON_SOURCES}
     cli/cliseams.h
     cli/cliuiadapter.h
     cli/deviceruntime.h
@@ -304,7 +346,7 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 # qtscrcpy-cli：独立的命令行客户端（控制台子系统，通过本地 IPC 查询/控制主程序）
 #
 
-add_executable(qtscrcpy-cli cli/client/main.cpp cli/clicommands.cpp)
+add_executable(qtscrcpy-cli cli/client/main.cpp ${QC_CLI_COMMON_SOURCES})
 target_include_directories(qtscrcpy-cli PRIVATE cli)
 # QLocalSocket 属于 Qt Network 模块
 target_link_libraries(qtscrcpy-cli PRIVATE Qt${QT_VERSION_MAJOR}::Network)
@@ -512,50 +554,55 @@ if(TARGET Qt${QT_VERSION_MAJOR}::Test)
     #
     # 单元测试：CLI 命令/协议明细表（解析、请求组装、服务端校验、与 UI 适配器解耦）
     #
-    add_executable(qtscrcpy-cli-tests
-        tests/tst_clicommands.cpp
-        cli/clicommands.cpp
-    )
-    target_include_directories(qtscrcpy-cli-tests PRIVATE
-        cli
-        QtScrcpyCore/include
-    )
-    target_compile_definitions(qtscrcpy-cli-tests PRIVATE
-        QSCRCPY_CLI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/cli"
-    )
-    target_link_libraries(qtscrcpy-cli-tests PRIVATE
-        Qt${QT_VERSION_MAJOR}::Test
-        Qt${QT_VERSION_MAJOR}::Core
-    )
-    set_target_properties(qtscrcpy-cli-tests PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
-    )
-    add_test(NAME qtscrcpy-cli-tests COMMAND qtscrcpy-cli-tests)
+    foreach(cli_test IN ITEMS commands parsing startargs sourcecontract)
+        add_executable(qtscrcpy-cli-${cli_test}-tests
+            tests/tst_cli${cli_test}.cpp
+            ${QC_CLI_COMMON_SOURCES}
+        )
+        target_include_directories(qtscrcpy-cli-${cli_test}-tests PRIVATE
+            cli
+            QtScrcpyCore/include
+        )
+        target_compile_definitions(qtscrcpy-cli-${cli_test}-tests PRIVATE
+            QSCRCPY_CLI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/cli"
+        )
+        target_link_libraries(qtscrcpy-cli-${cli_test}-tests PRIVATE
+            Qt${QT_VERSION_MAJOR}::Test
+            Qt${QT_VERSION_MAJOR}::Core
+        )
+        set_target_properties(qtscrcpy-cli-${cli_test}-tests PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+        )
+        add_test(NAME qtscrcpy-cli-${cli_test}-tests COMMAND qtscrcpy-cli-${cli_test}-tests)
+    endforeach()
 
     #
     # 单元测试：CliController 状态机（注入 fake transport/adb/device/log seam，QtCore-only）
     #
-    add_executable(qtscrcpy-cli-controller-tests
-        tests/tst_clicontroller.cpp
-        cli/clicontroller.h
-        cli/clicontroller.cpp
-        cli/cliseams.h
-        cli/deviceruntime.h
-        cli/deviceruntime.cpp
-        cli/clicommands.cpp
-    )
-    target_include_directories(qtscrcpy-cli-controller-tests PRIVATE
-        cli
-        QtScrcpyCore/include
-    )
-    target_link_libraries(qtscrcpy-cli-controller-tests PRIVATE
-        Qt${QT_VERSION_MAJOR}::Test
-        Qt${QT_VERSION_MAJOR}::Core
-    )
-    set_target_properties(qtscrcpy-cli-controller-tests PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
-    )
-    add_test(NAME qtscrcpy-cli-controller-tests COMMAND qtscrcpy-cli-controller-tests)
+    foreach(controller_test IN ITEMS device log protocol adb stream)
+        add_executable(qtscrcpy-cli-controller-${controller_test}-tests
+            tests/tst_clicontroller_${controller_test}.cpp
+            cli/clicontroller.h
+            cli/clicontroller.cpp
+            cli/cliseams.h
+            cli/deviceruntime.h
+            cli/deviceruntime.cpp
+            ${QC_CLI_COMMON_SOURCES}
+        )
+        target_include_directories(qtscrcpy-cli-controller-${controller_test}-tests PRIVATE
+            cli
+            QtScrcpyCore/include
+        )
+        target_link_libraries(qtscrcpy-cli-controller-${controller_test}-tests PRIVATE
+            Qt${QT_VERSION_MAJOR}::Test
+            Qt${QT_VERSION_MAJOR}::Core
+        )
+        set_target_properties(qtscrcpy-cli-controller-${controller_test}-tests PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+        )
+        add_test(NAME qtscrcpy-cli-controller-${controller_test}-tests
+                 COMMAND qtscrcpy-cli-controller-${controller_test}-tests)
+    endforeach()
 
     #
     # 单元测试：AttackGesture 深模块（连点/普攻/暂停与统一释放语义）
@@ -692,6 +739,9 @@ if(TARGET Qt${QT_VERSION_MAJOR}::Test)
         ui/keymaprenderer.cpp
         ui/keycapturebutton.cpp
         ui/keymapeditor.cpp
+        ui/keymapeditorcanvas.cpp
+        ui/keymapeditorpanel.cpp
+        ui/keymapeditorsession.cpp
         ui/keymapeditorform.cpp
         ui/keymapeditorhandles.cpp
         ui/keymapeditorhit.cpp

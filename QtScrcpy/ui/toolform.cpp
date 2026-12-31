@@ -6,7 +6,6 @@
 #include "iconhelper.h"
 #include "toolform.h"
 #include "ui_toolform.h"
-#include "videoform.h"
 #include "../groupcontroller/groupcontroller.h"
 
 ToolForm::ToolForm(QWidget *adsorbWidget, AdsorbPositions adsorbPos) : MagneticWidget(adsorbWidget, adsorbPos), ui(new Ui::ToolForm)
@@ -108,10 +107,7 @@ void ToolForm::on_fullScreenBtn_clicked()
         return;
     }
 
-    VideoForm *videoForm = dynamic_cast<VideoForm*>(parent());
-    if (videoForm) {
-        videoForm->switchFullScreen();
-    }
+    emit fullScreenRequested();
 }
 
 void ToolForm::on_maxBtn_clicked()
@@ -121,27 +117,18 @@ void ToolForm::on_maxBtn_clicked()
         return;
     }
 
-    VideoForm *videoForm = dynamic_cast<VideoForm *>(parent());
-    if (videoForm) {
-        videoForm->switchMaximumWindow();
-    }
+    emit maxWindowRequested();
 }
 
 void ToolForm::on_maskBtn_clicked()
 {
     qDebug()<< "on_maskBtn_clicked";
-    VideoForm *videoForm = dynamic_cast<VideoForm *>(parent());
-    if (videoForm) {
-        videoForm->toggleMask();
-    }
+    emit maskToggleRequested();
 }
 
 void ToolForm::on_editKeyMapBtn_clicked()
 {
-    VideoForm *videoForm = dynamic_cast<VideoForm *>(parent());
-    if (videoForm) {
-        videoForm->toggleKeyMapEditor();
-    }
+    emit editKeyMapRequested();
 }
 
 void ToolForm::on_returnBtn_clicked()

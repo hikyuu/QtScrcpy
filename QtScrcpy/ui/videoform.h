@@ -5,6 +5,8 @@
 #include <QPointer>
 #include <QWidget>
 
+#include <memory>
+
 #include "../QtScrcpyCore/include/QtScrcpyCore.h"
 #include "windowgeometry.h"
 
@@ -17,8 +19,13 @@ class ToolForm;
 class FileHandler;
 class QYUVOpenGLWidget;
 class QLabel;
-class MaskWidget;
-class KeyMapEditorOverlay;
+class KeyMapOverlayController;
+class VideoActionController;
+class DeviceInputForwarder;
+class VideoWindowController;
+
+// 投屏窗口：装配 UI 并组合各控制器（窗口/动作/输入/键位遮罩），
+// 对外保留既有公开接口（Dialog/ToolForm/GroupController 的对接点）。
 class VideoForm : public QWidget, public qsc::DeviceObserver
 {
     Q_OBJECT
@@ -61,23 +68,9 @@ private:
     void updateFPS(quint32 fps) override;
     void grabCursor(bool grab) override;
 
-    void updateStyleSheet(bool vertical);
-    QMargins getMargins(bool vertical);
     void initUI();
 
     void showToolForm(bool show = true);
-    void moveCenter();
-    // 按当前帧尺寸与窗口模式重算显示区并应用（含全屏/最大化退出、皮肤边框与最小/最大尺寸约束）
-    void applyDisplaySize(bool vertical, bool clearSizeConstraints);
-    // 窗口矩形持久化唯一出口
-    void saveWindowRect();
-    void installShortcut();
-    QRect getScreenRect();
-    // 键位脚本被替换/转换器销毁时丢弃遮罩层，避免持有失效的 keymap 指针
-    void invalidateMask();
-    void closeKeyMapEditor();
-    void updateKeyMapEditorGeometry();
-    void onKeyMapEditorSaved(const QString &filePath, const QString &scriptText);
 
 protected:
     void mousePressEvent(QMouseEvent *event) override;
@@ -107,26 +100,19 @@ private:
     QPointer<QWidget> m_loadingWidget;
     QPointer<QYUVOpenGLWidget> m_videoWidget;
     QPointer<QLabel> m_fpsLabel;
-    QPointer<MaskWidget> m_maskWidget;
-    QPointer<KeyMapEditorOverlay> m_keyMapEditor;
 
     //inside member
-    QSize m_frameSize;
-    QSize m_normalSize;
-    QPoint m_dragPosition;
-    float m_widthHeightRatio = 0.5f;
     bool m_skin = true;
-    WindowMode m_windowMode = WindowMode::Normal; // MOBA 模式下窗口短边固定为 1080
-    QPoint m_fullScreenBeforePos;
     QString m_serial;
     quint32 m_fps = 0;
 
-    // WM_INPUT 复用固定缓冲区（构造时按 sizeof(RAWINPUT) 初始化一次），避免每次鼠标移动分配内存
-    QByteArray m_rawInputBuffer;
+    // 控制器：窗口几何/皮肤、快捷键/拖放、输入转发、键位遮罩
+    std::unique_ptr<VideoWindowController> m_windowController;
+    std::unique_ptr<VideoActionController> m_actionController;
+    std::unique_ptr<DeviceInputForwarder> m_inputForwarder;
+    std::unique_ptr<KeyMapOverlayController> m_overlayController;
 
     bool nativeEvent(const QByteArray &eventType, void *message, long *result);
-
-    void registerRawInput(HWND hwnd);
 };
 
 #endif // VIDEOFORM_H

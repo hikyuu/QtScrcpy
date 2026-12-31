@@ -24,6 +24,13 @@ public:
     void setSerial(const QString& serial);
     bool isHost();
 
+signals:
+    // 工具条只发请求，具体窗口动作由宿主（VideoForm）连接处理，避免反向依赖
+    void fullScreenRequested();
+    void maxWindowRequested();
+    void maskToggleRequested();
+    void editKeyMapRequested();
+
 protected:
     void mousePressEvent(QMouseEvent *event);
     void mouseReleaseEvent(QMouseEvent *event);
