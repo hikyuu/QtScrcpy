@@ -1,0 +1,130 @@
+#include <QtTest/QtTest>
+
+#include <QListWidget>
+#include <QPushButton>
+#include <QTemporaryDir>
+
+#include "keymap.h"
+#include "keymapdocument.h"
+#include "keymapeditor.h"
+
+namespace {
+
+QPushButton *findButton(QWidget *root, const QString &text)
+{
+    const QList<QPushButton *> buttons = root->findChildren<QPushButton *>();
+    for (int i = 0; i < buttons.size(); ++i) {
+        if (buttons.at(i)->text() == text) {
+            return buttons.at(i);
+        }
+    }
+    return nullptr;
+}
+
+QString allNodeTypesScript()
+{
+    KeyMapDocument doc;
+    doc.loadJson(QStringLiteral("{\"switchKey\":\"Key_QuoteLeft\",\"keyMapNodes\":[]}"));
+    const QStringList types = KeyMapDocument::nodeTypeNames();
+    for (int i = 0; i < types.size(); ++i) {
+        doc.addNode(types.at(i));
+    }
+    return doc.toJson();
+}
+
+} // namespace
+
+class KeyMapEditorTest : public QObject
+{
+    Q_OBJECT
+private slots:
+    void smokeCreateSelectEveryTypeAndSave();
+    void addAndSaveNode();
+};
+
+void KeyMapEditorTest::smokeCreateSelectEveryTypeAndSave()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("all.json"));
+    const QString script = allNodeTypesScript();
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(script.toUtf8());
+    file.close();
+
+    KeyMapEditorOverlay overlay(nullptr, path, script);
+    overlay.resize(1000, 700);
+    overlay.setVideoRect(QRect(10, 10, 600, 680));
+    overlay.show();
+    QCoreApplication::processEvents();
+
+    QListWidget *list = overlay.findChild<QListWidget *>();
+    QVERIFY(list);
+    QCOMPARE(list->count(), KeyMapDocument::nodeTypeNames().size() + 1);
+
+    // 逐个选中（含全局设置），确保每种类型的属性表单都能构建与绘制
+    for (int row = 0; row < list->count(); ++row) {
+        const QRect rect = list->visualItemRect(list->item(row));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, rect.center());
+        QCoreApplication::processEvents();
+        overlay.grab();
+    }
+
+    QPushButton *saveButton = findButton(&overlay, QStringLiteral("保存"));
+    QVERIFY(saveButton);
+    QTest::mouseClick(saveButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+
+    KeyMapDocument saved;
+    QString error;
+    QVERIFY2(saved.loadFile(path, &error), qPrintable(error));
+    QCOMPARE(saved.nodeCount(), KeyMapDocument::nodeTypeNames().size());
+    QVERIFY2(saved.validate().isEmpty(), qPrintable(saved.validate()));
+    QVERIFY(!overlay.isDirty());
+}
+
+void KeyMapEditorTest::addAndSaveNode()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("add.json"));
+    const QString script = QStringLiteral(
+        "{\"switchKey\":\"Key_QuoteLeft\",\"keyMapNodes\":["
+        "{\"comment\":\"旧节点\",\"type\":\"KMT_CLICK\",\"key\":\"Key_A\",\"pos\":{\"x\":0.5,\"y\":0.5}}]}");
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(script.toUtf8());
+    file.close();
+
+    KeyMapEditorOverlay overlay(nullptr, path, script);
+    overlay.resize(900, 600);
+    overlay.setVideoRect(QRect(0, 0, 560, 600));
+    overlay.show();
+    QCoreApplication::processEvents();
+
+    QListWidget *list = overlay.findChild<QListWidget *>();
+    QVERIFY(list);
+    QCOMPARE(list->count(), 2);
+
+    QPushButton *addButton = findButton(&overlay, QStringLiteral("添加"));
+    QVERIFY(addButton);
+    QTest::mouseClick(addButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+    QCOMPARE(list->count(), 3);
+
+    QPushButton *saveButton = findButton(&overlay, QStringLiteral("保存"));
+    QVERIFY(saveButton);
+    QTest::mouseClick(saveButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+
+    KeyMapDocument saved;
+    QString error;
+    QVERIFY2(saved.loadFile(path, &error), qPrintable(error));
+    QCOMPARE(saved.nodeCount(), 2);
+    QVERIFY2(saved.validate().isEmpty(), qPrintable(saved.validate()));
+    QCOMPARE(saved.node(0).value(QStringLiteral("comment")).toString(), QStringLiteral("旧节点"));
+}
+
+QTEST_MAIN(KeyMapEditorTest)
+#include "tst_keymapeditor.moc"

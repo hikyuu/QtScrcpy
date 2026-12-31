@@ -40,6 +40,7 @@ void ToolForm::initStyle()
     IconHelper::Instance()->SetIcon(ui->fullScreenBtn, QChar(0xf0b2), 15);
     IconHelper::Instance()->SetIcon(ui->maxBtn, QChar(0xf2d0), 15);
     IconHelper::Instance()->SetIcon(ui->maskBtn, QChar(0xf11c), 15);
+    IconHelper::Instance()->SetIcon(ui->editKeyMapBtn, QChar(0xf044), 15);
     IconHelper::Instance()->SetIcon(ui->menuBtn, QChar(0xf096), 15);
     IconHelper::Instance()->SetIcon(ui->homeBtn, QChar(0xf1db), 15);
     //IconHelper::Instance()->SetIcon(ui->returnBtn, QChar(0xf104), 15);
@@ -132,6 +133,14 @@ void ToolForm::on_maskBtn_clicked()
     VideoForm *videoForm = dynamic_cast<VideoForm *>(parent());
     if (videoForm) {
         videoForm->toggleMask();
+    }
+}
+
+void ToolForm::on_editKeyMapBtn_clicked()
+{
+    VideoForm *videoForm = dynamic_cast<VideoForm *>(parent());
+    if (videoForm) {
+        videoForm->toggleKeyMapEditor();
     }
 }
 

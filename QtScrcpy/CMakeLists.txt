@@ -125,6 +125,12 @@ set(QC_UI_SOURCES
     ui/videoform.ui
     ui/maskwidget.h
     ui/maskwidget.cpp
+    ui/keymaprenderer.h
+    ui/keymaprenderer.cpp
+    ui/keymapdocument.h
+    ui/keymapdocument.cpp
+    ui/keymapeditor.h
+    ui/keymapeditor.cpp
     ui/windowgeometry.h
     ui/windowgeometry.cpp
     ui/transportclassifier.h
@@ -643,4 +649,55 @@ if(TARGET Qt${QT_VERSION_MAJOR}::Test)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
     )
     add_test(NAME qtscrcpy-autoscript-tests COMMAND qtscrcpy-autoscript-tests)
+
+    #
+    # 单元测试：KeyMapDocument（JSON DOM 编辑、校验、原子保存，无 QWidget 依赖）
+    #
+    add_executable(qtscrcpy-keymap-document-tests
+        tests/tst_keymapdocument.cpp
+        ui/keymapdocument.cpp
+    )
+    target_include_directories(qtscrcpy-keymap-document-tests PRIVATE
+        ui
+        QtScrcpyCore/include
+        QtScrcpyCore/src/device/android
+        QtScrcpyCore/src/device/controller/inputconvert/keymap
+    )
+    target_link_libraries(qtscrcpy-keymap-document-tests PRIVATE
+        QtScrcpyCore
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-keymap-document-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-keymap-document-tests COMMAND qtscrcpy-keymap-document-tests)
+
+    #
+    # 单元测试：图形化键位编辑器（控件构造、各类型属性表单、保存）
+    #
+    add_executable(qtscrcpy-keymap-editor-tests
+        tests/tst_keymapeditor.cpp
+        ui/keymapdocument.cpp
+        ui/keymaprenderer.cpp
+        ui/keymapeditor.cpp
+    )
+    target_include_directories(qtscrcpy-keymap-editor-tests PRIVATE
+        ui
+        QtScrcpyCore/include
+        QtScrcpyCore/src/device/android
+        QtScrcpyCore/src/device/controller/inputconvert
+        QtScrcpyCore/src/device/controller/inputconvert/game
+        QtScrcpyCore/src/device/controller/inputconvert/keymap
+    )
+    target_link_libraries(qtscrcpy-keymap-editor-tests PRIVATE
+        QtScrcpyCore
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Widgets
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-keymap-editor-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-keymap-editor-tests COMMAND qtscrcpy-keymap-editor-tests)
 endif()

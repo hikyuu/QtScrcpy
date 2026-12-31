@@ -1,6 +1,7 @@
 ﻿#include <QDebug>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1042,6 +1043,13 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
     device->setUserData(static_cast<void*>(videoForm));
     device->registerDeviceObserver(videoForm);
     m_videoForms.insert(serial, videoForm);
+    connect(videoForm, &VideoForm::editKeyMapRequested, this,
+            [this](const QString &s) { openKeyMapEditorFor(s); });
+    connect(videoForm, &VideoForm::keyMapScriptSaved, this, &Dialog::onKeyMapScriptSaved);
+    const QString initialScript = ui->gameBox->currentText().trimmed();
+    if (!initialScript.isEmpty()) {
+        m_deviceScriptFile.insert(serial, initialScript);
+    }
 
     videoForm->showFPS(ui->fpsCheck->isChecked());
     if (ui->alwaysTopCheck->isChecked()) {
@@ -1071,6 +1079,7 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
 void Dialog::onDeviceDisconnected(QString serial)
 {
     m_autoScriptCoordinator.removeDevice(serial);
+    m_deviceScriptFile.remove(serial);
     GroupController::instance().removeDevice(serial);
     auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
     QPointer<VideoForm> vf;
@@ -1171,6 +1180,9 @@ void Dialog::reloadGameScriptList(bool preserveSelection)
 
 void Dialog::syncGameScriptUi(const QString &serial, const QString &scriptFile)
 {
+    if (!scriptFile.isEmpty()) {
+        m_deviceScriptFile.insert(serial, scriptFile);
+    }
     if (scriptFile.isEmpty() || serial != ui->serialBox->currentText().trimmed()) {
         return;
     }
@@ -1198,6 +1210,44 @@ void Dialog::applyScriptWindowUi(const QString &serial, const QString &script)
     vf->setWindowMode(isMobaScript(script) ? WindowMode::ShortSide1080 : WindowMode::Normal);
 }
 
+void Dialog::openKeyMapEditorFor(const QString &serial)
+{
+    VideoForm *videoForm = m_videoForms.value(serial);
+    if (!videoForm) {
+        return;
+    }
+    QString fileName = m_deviceScriptFile.value(serial);
+    if (fileName.isEmpty()) {
+        fileName = ui->gameBox->currentText().trimmed();
+    }
+    if (fileName.isEmpty()) {
+        QMessageBox::information(this, tr("Edit KeyMap"), tr("请先选择要编辑的键位脚本"));
+        return;
+    }
+    const QString script = getGameScript(fileName);
+    QJsonParseError jsonError;
+    const QJsonDocument doc = QJsonDocument::fromJson(script.toUtf8(), &jsonError);
+    if (script.isEmpty() || jsonError.error != QJsonParseError::NoError || !doc.isObject()) {
+        QMessageBox::warning(this, tr("Edit KeyMap"),
+                             tr("键位脚本不是有效的 JSON：%1").arg(fileName));
+        return;
+    }
+    videoForm->openKeyMapEditor(getKeyMapPath() + "/" + fileName, script);
+}
+
+void Dialog::onKeyMapScriptSaved(const QString &serial, const QString &filePath, const QString &scriptText)
+{
+    const QString fileName = QFileInfo(filePath).fileName();
+    m_deviceScriptFile.insert(serial, fileName);
+    auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
+    if (device) {
+        device->updateScript(scriptText);
+    }
+    applyScriptWindowUi(serial, scriptText);
+    m_autoScriptCoordinator.onScriptAppliedManually(serial, fileName);
+    outLog(QString("keymap script saved: %1").arg(fileName), true);
+}
+
 void Dialog::on_refreshGameScriptBtn_clicked()
 {
     reloadGameScriptList(true);
@@ -1215,6 +1265,9 @@ void Dialog::on_applyScriptBtn_clicked()
     }
 
     m_autoScriptCoordinator.onScriptAppliedManually(curSerial, ui->gameBox->currentText().trimmed());
+    if (!curSerial.isEmpty() && !ui->gameBox->currentText().trimmed().isEmpty()) {
+        m_deviceScriptFile.insert(curSerial, ui->gameBox->currentText().trimmed());
+    }
 
     device->updateScript(script);
     applyScriptWindowUi(curSerial, script);

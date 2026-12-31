@@ -15,6 +15,7 @@
 
 #include "config.h"
 #include "iconhelper.h"
+#include "keymapeditor.h"
 #include "maskwidget.h"
 #include "mousetap/mousetap.h"
 #include "qyuvopenglwidget.h"
@@ -101,6 +102,10 @@ void VideoForm::initUI()
 
 bool VideoForm::nativeEvent(const QByteArray &eventType, void *message, long *result)
 {
+    // 编辑键位期间截获鼠标，不让原始鼠标输入继续驱动游戏映射
+    if (m_keyMapEditor && m_keyMapEditor->isVisible()) {
+        return false;
+    }
     const auto device = qsc::IDeviceManage::getInstance().getDevice(m_serial);
     if (!device) {
         return false;
@@ -297,6 +302,62 @@ void VideoForm::toggleMask()
         m_maskWidget->show();
         m_maskWidget->updateMask();
     }
+}
+
+void VideoForm::toggleKeyMapEditor()
+{
+    if (m_keyMapEditor) {
+        m_keyMapEditor->requestClose();
+        return;
+    }
+    emit editKeyMapRequested(m_serial);
+}
+
+void VideoForm::openKeyMapEditor(const QString &filePath, const QString &scriptText)
+{
+    if (m_keyMapEditor) {
+        return;
+    }
+    if (m_maskWidget && m_maskWidget->isVisible()) {
+        m_maskWidget->hide();
+    }
+    m_keyMapEditor = new KeyMapEditorOverlay(this, filePath, scriptText);
+    connect(m_keyMapEditor.data(), &KeyMapEditorOverlay::scriptSaved, this, &VideoForm::onKeyMapEditorSaved);
+    connect(m_keyMapEditor.data(), &KeyMapEditorOverlay::closed, this, &VideoForm::closeKeyMapEditor);
+    m_keyMapEditor->setGeometry(rect());
+    updateKeyMapEditorGeometry();
+    m_keyMapEditor->show();
+    m_keyMapEditor->raise();
+    m_keyMapEditor->setFocus(Qt::OtherFocusReason);
+}
+
+void VideoForm::closeKeyMapEditor()
+{
+    if (!m_keyMapEditor) {
+        return;
+    }
+    m_keyMapEditor->hide();
+    m_keyMapEditor->deleteLater();
+    m_keyMapEditor = nullptr;
+}
+
+void VideoForm::updateKeyMapEditorGeometry()
+{
+    if (!m_keyMapEditor) {
+        return;
+    }
+    m_keyMapEditor->setGeometry(rect());
+    if (!m_videoWidget) {
+        m_keyMapEditor->setVideoRect(QRect());
+        return;
+    }
+    const QRect videoRect(m_videoWidget->mapTo(this, QPoint(0, 0)), m_videoWidget->size());
+    m_keyMapEditor->setVideoRect(videoRect);
+}
+
+void VideoForm::onKeyMapEditorSaved(const QString &filePath, const QString &scriptText)
+{
+    emit keyMapScriptSaved(m_serial, filePath, scriptText);
 }
 
 void VideoForm::showToolForm(bool show)
@@ -1004,6 +1065,7 @@ void VideoForm::showEvent(QShowEvent *event)
 void VideoForm::resizeEvent(QResizeEvent *event)
 {
     Q_UNUSED(event)
+    updateKeyMapEditorGeometry();
     QSize goodSize = ui->keepRatioWidget->goodSize();
     if (goodSize.isEmpty()) {
         return;

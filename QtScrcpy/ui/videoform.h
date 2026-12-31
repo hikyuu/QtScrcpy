@@ -18,6 +18,7 @@ class FileHandler;
 class QYUVOpenGLWidget;
 class QLabel;
 class MaskWidget;
+class KeyMapEditorOverlay;
 class VideoForm : public QWidget, public qsc::DeviceObserver
 {
     Q_OBJECT
@@ -45,10 +46,15 @@ public:
 
     // 切换 keymap 遮罩层（首次调用时创建，之后隐藏/显示切换）
     void toggleMask();
+    // 图形化键位编辑器：toggle 请求由 Dialog 提供脚本内容后调用 openKeyMapEditor
+    void toggleKeyMapEditor();
+    void openKeyMapEditor(const QString &filePath, const QString &scriptText);
 
     bool isHost();
 signals:
     void winMouseMove(int dx, int dy, DWORD buttons);
+    void editKeyMapRequested(const QString &serial);
+    void keyMapScriptSaved(const QString &serial, const QString &filePath, const QString &scriptText);
 
 private:
     void onFrame(const qsc::VideoFrame &frame) override;
@@ -69,6 +75,9 @@ private:
     QRect getScreenRect();
     // 键位脚本被替换/转换器销毁时丢弃遮罩层，避免持有失效的 keymap 指针
     void invalidateMask();
+    void closeKeyMapEditor();
+    void updateKeyMapEditorGeometry();
+    void onKeyMapEditorSaved(const QString &filePath, const QString &scriptText);
 
 protected:
     void mousePressEvent(QMouseEvent *event) override;
@@ -97,6 +106,7 @@ private:
     QPointer<QYUVOpenGLWidget> m_videoWidget;
     QPointer<QLabel> m_fpsLabel;
     QPointer<MaskWidget> m_maskWidget;
+    QPointer<KeyMapEditorOverlay> m_keyMapEditor;
 
     //inside member
     QSize m_frameSize;

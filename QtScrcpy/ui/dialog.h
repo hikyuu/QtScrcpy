@@ -115,6 +115,8 @@ private:
     void reloadGameScriptList(bool preserveSelection);
     void syncGameScriptUi(const QString &serial, const QString &scriptFile);
     void applyScriptWindowUi(const QString &serial, const QString &script);
+    void openKeyMapEditorFor(const QString &serial);
+    void onKeyMapScriptSaved(const QString &serial, const QString &filePath, const QString &scriptText);
     void execAdbCmd();
     QString getGameScript(const QString &fileName);
     void onForegroundPackageChanged(const QString &serial, const QString &packageName);
@@ -173,6 +175,8 @@ private:
     quint64 m_sequenceId = 0;
     CliController *m_cliController = nullptr;
     QHash<QString, QPointer<VideoForm>> m_videoForms;
+    // 各设备当前生效的键位脚本文件名（图形化编辑器据此定位要编辑的文件）
+    QHash<QString, QString> m_deviceScriptFile;
     // 前台应用 → 脚本自动切换（防抖/候选/映射开关策略都在 coordinator 内）
     AutoScriptCoordinator m_autoScriptCoordinator;
 

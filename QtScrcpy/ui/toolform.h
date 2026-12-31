@@ -49,6 +49,7 @@ private slots:
     void on_groupControlBtn_clicked();
     void on_openScreenBtn_clicked();
     void on_maskBtn_clicked();
+    void on_editKeyMapBtn_clicked();
 
 private:
     void initStyle();
