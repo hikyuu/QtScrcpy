@@ -34,6 +34,19 @@ QString allNodeTypesScript()
     return doc.toJson();
 }
 
+void sendMouse(QWidget *widget, QEvent::Type type, const QPoint &pos, Qt::MouseButton button,
+               Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+{
+    QMouseEvent event(type, QPointF(pos), button, buttons, modifiers);
+    QApplication::sendEvent(widget, &event);
+}
+
+void sendCanvasClick(QWidget *widget, const QPoint &pos, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+{
+    sendMouse(widget, QEvent::MouseButtonPress, pos, Qt::LeftButton, Qt::LeftButton, modifiers);
+    sendMouse(widget, QEvent::MouseButtonRelease, pos, Qt::LeftButton, Qt::NoButton, modifiers);
+}
+
 } // namespace
 
 class KeyMapEditorTest : public QObject
@@ -46,6 +59,7 @@ private slots:
     void clickInsideLargeCircleSelectsAndDrags();
     void overlappingClickCyclesCandidatesAndAltClick();
     void smallMoveBelowThresholdDoesNotDrag();
+    void selectingTopLayerDoesNotReorderJson();
 };
 
 void KeyMapEditorTest::smokeCreateSelectEveryTypeAndSave()
@@ -193,16 +207,15 @@ void KeyMapEditorTest::clickInsideLargeCircleSelectsAndDrags()
     QCOMPARE(list->currentRow(), 1);
 
     // 半径 0.05 * 600 = 30px，在距圆心 24px 处点击（旧逻辑 14px 命中半径选不中）
-    QTest::mousePress(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(324, 300));
+    sendMouse(&overlay, QEvent::MouseButtonPress, QPoint(324, 300), Qt::LeftButton, Qt::LeftButton);
     QCoreApplication::processEvents();
     QCOMPARE(list->currentRow(), 2);
 
     // 按住大圆内任意位置拖动，节点跟随移动
-    QMouseEvent moveEvent(QEvent::MouseMove, QPointF(384, 300), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
-    QApplication::sendEvent(&overlay, &moveEvent);
+    sendMouse(&overlay, QEvent::MouseMove, QPoint(384, 300), Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
     overlay.grab(); // 拖拽预览渲染路径
-    QTest::mouseRelease(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(384, 300));
+    sendMouse(&overlay, QEvent::MouseButtonRelease, QPoint(384, 300), Qt::LeftButton, Qt::NoButton);
     QCoreApplication::processEvents();
     overlay.grab();
 
@@ -247,26 +260,26 @@ void KeyMapEditorTest::overlappingClickCyclesCandidatesAndAltClick()
     QCOMPARE(list->currentRow(), 1);
 
     // 首次点击选中已选节点（大圆）
-    QTest::mouseClick(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(300, 300));
+    sendCanvasClick(&overlay, QPoint(300, 300));
     QCoreApplication::processEvents();
     QCOMPARE(list->currentRow(), 1);
     // 同位置再次点击：切到小圆
-    QTest::mouseClick(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(300, 300));
+    sendCanvasClick(&overlay, QPoint(300, 300));
     QCoreApplication::processEvents();
     QCOMPARE(list->currentRow(), 2);
     // 第三次点击：循环回大圆
-    QTest::mouseClick(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(300, 300));
+    sendCanvasClick(&overlay, QPoint(300, 300));
     QCoreApplication::processEvents();
     QCOMPARE(list->currentRow(), 1);
 
     // 点击空白消除循环状态，再点击列表选中大圆；Alt+点击应切到下一个候选
-    QTest::mouseClick(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(50, 50));
+    sendCanvasClick(&overlay, QPoint(50, 50));
     QCoreApplication::processEvents();
     const QRect itemRect = list->visualItemRect(list->item(1));
     QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, itemRect.center());
     QCoreApplication::processEvents();
     QCOMPARE(list->currentRow(), 1);
-    QTest::mouseClick(&overlay, Qt::LeftButton, Qt::AltModifier, QPoint(300, 300));
+    sendCanvasClick(&overlay, QPoint(300, 300), Qt::AltModifier);
     QCoreApplication::processEvents();
     QCOMPARE(list->currentRow(), 2);
 }
@@ -290,10 +303,9 @@ void KeyMapEditorTest::smallMoveBelowThresholdDoesNotDrag()
     overlay.show();
     QCoreApplication::processEvents();
 
-    QTest::mousePress(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(300, 300));
-    QMouseEvent moveEvent(QEvent::MouseMove, QPointF(302, 300), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
-    QApplication::sendEvent(&overlay, &moveEvent);
-    QTest::mouseRelease(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(302, 300));
+    sendMouse(&overlay, QEvent::MouseButtonPress, QPoint(300, 300), Qt::LeftButton, Qt::LeftButton);
+    sendMouse(&overlay, QEvent::MouseMove, QPoint(302, 300), Qt::NoButton, Qt::LeftButton);
+    sendMouse(&overlay, QEvent::MouseButtonRelease, QPoint(302, 300), Qt::LeftButton, Qt::NoButton);
     QCoreApplication::processEvents();
 
     QPushButton *saveButton = findButton(&overlay, QStringLiteral("保存"));
@@ -306,6 +318,52 @@ void KeyMapEditorTest::smallMoveBelowThresholdDoesNotDrag()
     QVERIFY2(saved.loadFile(path, &error), qPrintable(error));
     const QPointF pos = KeyMapDocument::pos(saved.node(0), QStringLiteral("pos"));
     QVERIFY2(qAbs(pos.x() - 0.5) < 0.001, qPrintable(QString::number(pos.x())));
+}
+
+void KeyMapEditorTest::selectingTopLayerDoesNotReorderJson()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("zorder.json"));
+    const QString script = QStringLiteral(
+        "{\"switchKey\":\"Key_QuoteLeft\",\"keyMapNodes\":["
+        "{\"comment\":\"底层大圆\",\"type\":\"KMT_CLICK\",\"key\":\"Key_A\",\"pos\":{\"x\":0.5,\"y\":0.5},\"radius\":0.08},"
+        "{\"comment\":\"上层小圆\",\"type\":\"KMT_CLICK\",\"key\":\"Key_B\",\"pos\":{\"x\":0.5,\"y\":0.5},\"radius\":0.03}]}");
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(script.toUtf8());
+    file.close();
+
+    KeyMapEditorOverlay overlay(nullptr, path, script);
+    overlay.resize(900, 600);
+    overlay.setVideoRect(QRect(0, 0, 600, 600));
+    overlay.show();
+    QCoreApplication::processEvents();
+
+    // 重叠处点击两次，第二次切到小圆（选中态在 UI 层置顶绘制）
+    sendCanvasClick(&overlay, QPoint(300, 300));
+    QCoreApplication::processEvents();
+    overlay.grab();
+    sendCanvasClick(&overlay, QPoint(300, 300));
+    QCoreApplication::processEvents();
+    overlay.grab();
+
+    QListWidget *list = overlay.findChild<QListWidget *>();
+    QVERIFY(list);
+    QCOMPARE(list->currentRow(), 2);
+
+    // 保存后 JSON 顺序与原文件一致，选中只影响 UI 绘制层级
+    QPushButton *saveButton = findButton(&overlay, QStringLiteral("保存"));
+    QVERIFY(saveButton);
+    QTest::mouseClick(saveButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+
+    KeyMapDocument saved;
+    QString error;
+    QVERIFY2(saved.loadFile(path, &error), qPrintable(error));
+    QCOMPARE(saved.nodeCount(), 2);
+    QCOMPARE(saved.node(0).value(QStringLiteral("comment")).toString(), QStringLiteral("底层大圆"));
+    QCOMPARE(saved.node(1).value(QStringLiteral("comment")).toString(), QStringLiteral("上层小圆"));
 }
 
 QTEST_MAIN(KeyMapEditorTest)

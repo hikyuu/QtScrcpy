@@ -83,6 +83,8 @@ private:
     QVector<KeyMapEditorHandle> hitTestAnchors(const QPointF &widgetPos) const;
     void updateHoverState(const QPointF &widgetPos);
     void clearHoverState();
+    // 找到当前选中节点在已解析 KeyMap 中的节点指针（用于仅 UI 层级置顶）
+    const KeyMap::KeyMapNode *selectedTopNode() const;
 
     KeyMapDocument m_doc;
     QJsonObject m_savedRoot;

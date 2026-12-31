@@ -17,6 +17,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QMetaEnum>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
@@ -35,6 +36,12 @@
 
 namespace {
 const double kDragStartThreshold = 3.0;
+
+KeyMap::KeyMapType keyMapTypeFromName(const QString &name)
+{
+    const QMetaEnum typeEnum = QMetaEnum::fromType<KeyMap::KeyMapType>();
+    return static_cast<KeyMap::KeyMapType>(typeEnum.keyToValue(name.toLatin1().constData()));
+}
 }
 
 KeyMapEditorOverlay::KeyMapEditorOverlay(QWidget *parent, const QString &filePath, const QString &scriptText)
@@ -673,6 +680,35 @@ void KeyMapEditorOverlay::clearHoverState()
     }
 }
 
+const KeyMap::KeyMapNode *KeyMapEditorOverlay::selectedTopNode() const
+{
+    if (m_selected < 0 || m_selected >= m_doc.nodeCount() || !m_parseResult.ok) {
+        return nullptr;
+    }
+    const QString typeName = m_doc.node(m_selected).value(QStringLiteral("type")).toString();
+    const KeyMap::KeyMapType type = keyMapTypeFromName(typeName);
+    if (type == KeyMap::KMT_INVALID || type == KeyMap::KMT_MOUSE_MOVE) {
+        return nullptr;
+    }
+    // KeyMap 解析时按 JSON 顺序收集同类型节点；若该类型全部校验通过，可按同类型序号定位节点
+    int ordinal = 0;
+    int total = 0;
+    const int count = m_doc.nodeCount();
+    for (int i = 0; i < count; ++i) {
+        if (m_doc.node(i).value(QStringLiteral("type")).toString() == typeName) {
+            if (i < m_selected) {
+                ++ordinal;
+            }
+            ++total;
+        }
+    }
+    const QVector<const KeyMap::KeyMapNode *> list = m_parseResult.keyMap.nodesOfType(type);
+    if (list.size() != total || ordinal < 0 || ordinal >= list.size()) {
+        return nullptr;
+    }
+    return list.at(ordinal);
+}
+
 void KeyMapEditorOverlay::paintEvent(QPaintEvent *event)
 {
     Q_UNUSED(event)
@@ -710,7 +746,12 @@ void KeyMapEditorOverlay::paintEvent(QPaintEvent *event)
             }
         }
     } else if (m_parseResult.ok) {
-        KeyMapRenderer::paint(painter, videoSize, m_parseResult.keyMap);
+        const KeyMap::KeyMapNode *topNode = selectedTopNode();
+        if (topNode) {
+            KeyMapRenderer::paintWithTopNode(painter, videoSize, m_parseResult.keyMap, topNode);
+        } else {
+            KeyMapRenderer::paint(painter, videoSize, m_parseResult.keyMap);
+        }
     }
     painter.restore();
 
