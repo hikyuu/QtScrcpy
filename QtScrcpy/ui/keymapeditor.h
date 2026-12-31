@@ -11,6 +11,8 @@
 
 #include "keymap.h"
 #include "keymapdocument.h"
+#include "keymapeditorhandles.h"
+#include "keymapeditorhit.h"
 
 class KeyMapEditorForm;
 class QComboBox;
@@ -50,6 +52,7 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
+    void leaveEvent(QEvent *event) override;
 
 private:
     void layoutPanel();
@@ -76,6 +79,10 @@ private:
     void updateStatus();
     void refreshParseNow();
     void scheduleParseRefresh();
+    // 重叠感知命中：按优先级返回候选节点（同节点多锚点去重，保持优先级顺序）
+    QVector<KeyMapEditorHandle> hitTestAnchors(const QPointF &widgetPos) const;
+    void updateHoverState(const QPointF &widgetPos);
+    void clearHoverState();
 
     KeyMapDocument m_doc;
     QJsonObject m_savedRoot;
@@ -110,7 +117,18 @@ private:
     bool m_panelCollapsed = false;
     bool m_panelOutside = false;
 
-    // 画布拖拽状态
+    // 画布拖拽/点击状态
+    bool m_pressed = false;
+    QPointF m_pressWidgetPos;
+    QVector<KeyMapEditorHandle> m_cycleHandles;
+    int m_cycleIndex = -1;
+    bool m_cycleAdvanceOnRelease = false;
+    QPointF m_lastClickPos;
+    bool m_hasLastClick = false;
+    bool m_hasHover = false;
+    KeyMapEditorHandle m_hoverHandle;
+    int m_hoverCount = 0; // 当前候选数（命中锚点数）
+
     bool m_dragging = false;
     bool m_dragUndoPushed = false;
     int m_dragNode = -1;

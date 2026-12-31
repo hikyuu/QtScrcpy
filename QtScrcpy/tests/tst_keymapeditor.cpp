@@ -44,6 +44,8 @@ private slots:
     void addAndSaveNode();
     void collapsePanelShrinksGeometry();
     void clickInsideLargeCircleSelectsAndDrags();
+    void overlappingClickCyclesCandidatesAndAltClick();
+    void smallMoveBelowThresholdDoesNotDrag();
 };
 
 void KeyMapEditorTest::smokeCreateSelectEveryTypeAndSave()
@@ -218,6 +220,92 @@ void KeyMapEditorTest::clickInsideLargeCircleSelectsAndDrags()
     QVERIFY2(qAbs(pos.x() - 0.6) < 0.001, qPrintable(QString::number(pos.x())));
     QVERIFY2(qAbs(pos.y() - 0.5) < 0.001, qPrintable(QString::number(pos.y())));
     QCOMPARE(saved.node(0).value(QStringLiteral("comment")).toString(), QStringLiteral("节点0"));
+}
+
+void KeyMapEditorTest::overlappingClickCyclesCandidatesAndAltClick()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("overlap.json"));
+    const QString script = QStringLiteral(
+        "{\"switchKey\":\"Key_QuoteLeft\",\"keyMapNodes\":["
+        "{\"comment\":\"大圆\",\"type\":\"KMT_CLICK\",\"key\":\"Key_A\",\"pos\":{\"x\":0.5,\"y\":0.5},\"radius\":0.08},"
+        "{\"comment\":\"小圆\",\"type\":\"KMT_CLICK\",\"key\":\"Key_B\",\"pos\":{\"x\":0.5,\"y\":0.5},\"radius\":0.03}]}");
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(script.toUtf8());
+    file.close();
+
+    KeyMapEditorOverlay overlay(nullptr, path, script);
+    overlay.resize(900, 600);
+    overlay.setVideoRect(QRect(0, 0, 600, 600));
+    overlay.show();
+    QCoreApplication::processEvents();
+
+    QListWidget *list = overlay.findChild<QListWidget *>();
+    QVERIFY(list);
+    QCOMPARE(list->currentRow(), 1);
+
+    // 首次点击选中已选节点（大圆）
+    QTest::mouseClick(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(300, 300));
+    QCoreApplication::processEvents();
+    QCOMPARE(list->currentRow(), 1);
+    // 同位置再次点击：切到小圆
+    QTest::mouseClick(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(300, 300));
+    QCoreApplication::processEvents();
+    QCOMPARE(list->currentRow(), 2);
+    // 第三次点击：循环回大圆
+    QTest::mouseClick(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(300, 300));
+    QCoreApplication::processEvents();
+    QCOMPARE(list->currentRow(), 1);
+
+    // 点击空白消除循环状态，再点击列表选中大圆；Alt+点击应切到下一个候选
+    QTest::mouseClick(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(50, 50));
+    QCoreApplication::processEvents();
+    const QRect itemRect = list->visualItemRect(list->item(1));
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, itemRect.center());
+    QCoreApplication::processEvents();
+    QCOMPARE(list->currentRow(), 1);
+    QTest::mouseClick(&overlay, Qt::LeftButton, Qt::AltModifier, QPoint(300, 300));
+    QCoreApplication::processEvents();
+    QCOMPARE(list->currentRow(), 2);
+}
+
+void KeyMapEditorTest::smallMoveBelowThresholdDoesNotDrag()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("threshold.json"));
+    const QString script = QStringLiteral(
+        "{\"switchKey\":\"Key_QuoteLeft\",\"keyMapNodes\":["
+        "{\"comment\":\"节点\",\"type\":\"KMT_CLICK\",\"key\":\"Key_A\",\"pos\":{\"x\":0.5,\"y\":0.5},\"radius\":0.05}]}");
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(script.toUtf8());
+    file.close();
+
+    KeyMapEditorOverlay overlay(nullptr, path, script);
+    overlay.resize(900, 600);
+    overlay.setVideoRect(QRect(0, 0, 600, 600));
+    overlay.show();
+    QCoreApplication::processEvents();
+
+    QTest::mousePress(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(300, 300));
+    QMouseEvent moveEvent(QEvent::MouseMove, QPointF(302, 300), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&overlay, &moveEvent);
+    QTest::mouseRelease(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(302, 300));
+    QCoreApplication::processEvents();
+
+    QPushButton *saveButton = findButton(&overlay, QStringLiteral("保存"));
+    QVERIFY(saveButton);
+    QTest::mouseClick(saveButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+
+    KeyMapDocument saved;
+    QString error;
+    QVERIFY2(saved.loadFile(path, &error), qPrintable(error));
+    const QPointF pos = KeyMapDocument::pos(saved.node(0), QStringLiteral("pos"));
+    QVERIFY2(qAbs(pos.x() - 0.5) < 0.001, qPrintable(QString::number(pos.x())));
 }
 
 QTEST_MAIN(KeyMapEditorTest)

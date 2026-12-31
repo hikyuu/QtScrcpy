@@ -1,6 +1,8 @@
 #include "keymapeditor.h"
 
 #include <QComboBox>
+#include <QAction>
+#include <QEvent>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
@@ -12,11 +14,13 @@
 #include <QLabel>
 #include <QLineF>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
+#include <QSet>
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QSizePolicy>
@@ -28,6 +32,10 @@
 #include "keymapeditorhandles.h"
 #include "keymappanelgeometry.h"
 #include "keymaprenderer.h"
+
+namespace {
+const double kDragStartThreshold = 3.0;
+}
 
 KeyMapEditorOverlay::KeyMapEditorOverlay(QWidget *parent, const QString &filePath, const QString &scriptText)
     : QWidget(parent)
@@ -586,6 +594,85 @@ void KeyMapEditorOverlay::hideEvent(QHideEvent *event)
     }
 }
 
+void KeyMapEditorOverlay::leaveEvent(QEvent *event)
+{
+    QWidget::leaveEvent(event);
+    clearHoverState();
+}
+
+QVector<KeyMapEditorHandle> KeyMapEditorOverlay::hitTestAnchors(const QPointF &widgetPos) const
+{
+    const QVector<KeyMapEditorHandle> handles = KeyMapEditorHandles::collectAll(m_doc);
+    const QSize videoSize = m_videoRect.size();
+    QVector<KeyMapHitAnchor> anchors;
+    anchors.reserve(handles.size());
+    for (int i = 0; i < handles.size(); ++i) {
+        KeyMapHitAnchor anchor;
+        anchor.nodeIndex = handles.at(i).nodeIndex;
+        anchor.field = handles.at(i).field;
+        anchor.subIndex = handles.at(i).subIndex;
+        anchor.pos = handles.at(i).pos;
+        anchor.radiusPx = KeyMapEditorHandles::radiusPx(m_doc, handles.at(i), videoSize);
+        anchor.order = i;
+        anchors.append(anchor);
+    }
+
+    const QVector<KeyMapHitCandidate> candidates =
+        keyMapHitCandidates(widgetPos, m_videoRect, anchors, m_selected);
+    QVector<KeyMapEditorHandle> ordered;
+    QSet<int> seenNodes;
+    for (int i = 0; i < candidates.size(); ++i) {
+        const int anchorIndex = candidates.at(i).anchorIndex;
+        if (anchorIndex < 0 || anchorIndex >= handles.size()) {
+            continue;
+        }
+        const int nodeIndex = handles.at(anchorIndex).nodeIndex;
+        if (seenNodes.contains(nodeIndex)) {
+            continue;
+        }
+        seenNodes.insert(nodeIndex);
+        ordered.append(handles.at(anchorIndex));
+    }
+    return ordered;
+}
+
+void KeyMapEditorOverlay::updateHoverState(const QPointF &widgetPos)
+{
+    bool has = false;
+    KeyMapEditorHandle first;
+    int count = 0;
+    if (!m_dragging && !m_pressed && m_videoRect.contains(widgetPos.toPoint())) {
+        const QVector<KeyMapEditorHandle> ordered = hitTestAnchors(widgetPos);
+        if (!ordered.isEmpty()) {
+            has = true;
+            first = ordered.first();
+            count = ordered.size();
+        }
+    }
+    bool changed = has != m_hasHover || count != m_hoverCount;
+    if (!changed && has) {
+        changed = first.nodeIndex != m_hoverHandle.nodeIndex || first.field != m_hoverHandle.field
+                  || first.subIndex != m_hoverHandle.subIndex;
+    }
+    if (changed) {
+        m_hasHover = has;
+        m_hoverCount = count;
+        if (has) {
+            m_hoverHandle = first;
+        }
+        update();
+    }
+}
+
+void KeyMapEditorOverlay::clearHoverState()
+{
+    if (m_hasHover || m_hoverCount != 0) {
+        m_hasHover = false;
+        m_hoverCount = 0;
+        update();
+    }
+}
+
 void KeyMapEditorOverlay::paintEvent(QPaintEvent *event)
 {
     Q_UNUSED(event)
@@ -645,6 +732,29 @@ void KeyMapEditorOverlay::paintEvent(QPaintEvent *event)
     }
     painter.restore();
 
+    // 悬停预览：高亮当前第一候选，重叠时显示候选数量徽标
+    if (m_hasHover && !m_dragging && !m_pressed) {
+        const QPointF hoverPoint = m_videoRect.topLeft()
+                                   + QPointF(m_hoverHandle.pos.x() * m_videoRect.width(),
+                                             m_hoverHandle.pos.y() * m_videoRect.height());
+        const double hoverRadius = KeyMapEditorHandles::radiusPx(m_doc, m_hoverHandle, m_videoRect.size()) + 2.0;
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(QColor(120, 220, 255, 220), 2));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(hoverPoint, hoverRadius, hoverRadius);
+        if (m_hoverCount > 1) {
+            const QPointF badgeCenter(hoverPoint.x() + hoverRadius * 0.72, hoverPoint.y() - hoverRadius * 0.72);
+            painter.setPen(QPen(QColor(40, 40, 40, 255), 1));
+            painter.setBrush(QBrush(QColor(255, 214, 10, 235)));
+            painter.drawEllipse(badgeCenter, 11, 11);
+            painter.setPen(QPen(QColor(20, 20, 20, 255)));
+            painter.drawText(QRect(qRound(badgeCenter.x()) - 11, qRound(badgeCenter.y()) - 11, 22, 22),
+                             Qt::AlignCenter, QString::number(m_hoverCount));
+        }
+        painter.restore();
+    }
+
     // 顶部提示
     painter.save();
     painter.setPen(QPen(QColor(255, 255, 255, 230)));
@@ -653,52 +763,117 @@ void KeyMapEditorOverlay::paintEvent(QPaintEvent *event)
     painter.drawRect(hintRect);
     painter.drawText(hintRect.adjusted(6, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft,
                      QStringLiteral("编辑模式：点击或拖动按键区域调整位置，右侧面板绑定按键与参数"));
+    if (m_hasHover && m_hoverCount > 1) {
+        const QRect overlapRect(hintRect.left(), hintRect.bottom() + 4, 360, 26);
+        painter.setPen(QPen(QColor(255, 214, 10, 230)));
+        painter.setBrush(QBrush(QColor(0, 0, 0, 170)));
+        painter.drawRect(overlapRect);
+        painter.drawText(overlapRect.adjusted(6, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                         QStringLiteral("此处有 %1 个重叠按键，再次点击或 Alt+点击切换").arg(m_hoverCount));
+    }
     painter.restore();
 }
 
 void KeyMapEditorOverlay::mousePressEvent(QMouseEvent *event)
 {
     event->accept();
-    if (event->button() != Qt::LeftButton || !m_videoRect.contains(event->pos())) {
+    if (!m_videoRect.contains(event->pos())) {
         return;
     }
 
-    const QVector<KeyMapEditorHandle> handles = KeyMapEditorHandles::collectAll(m_doc);
-    const QPointF mousePos = event->pos();
-    const QSize videoSize = m_videoRect.size();
-    int best = -1;
-    double bestDistance = 0.0;
-    for (int i = 0; i < handles.size(); ++i) {
-        const KeyMapEditorHandle &h = handles.at(i);
-        const QPointF p = m_videoRect.topLeft()
-                          + QPointF(h.pos.x() * m_videoRect.width(), h.pos.y() * m_videoRect.height());
-        const double distance = QLineF(mousePos, p).length();
-        if (distance > KeyMapEditorHandles::radiusPx(m_doc, h, videoSize)) {
-            continue;
+    if (event->button() == Qt::RightButton) {
+        const QVector<KeyMapEditorHandle> ordered = hitTestAnchors(event->pos());
+        if (ordered.isEmpty()) {
+            return;
         }
-        if (best < 0 || distance < bestDistance) {
-            bestDistance = distance;
-            best = i;
+        QMenu menu(this);
+        QSet<int> seenNodes;
+        for (int i = 0; i < ordered.size(); ++i) {
+            const int nodeIndex = ordered.at(i).nodeIndex;
+            if (nodeIndex < 0 || seenNodes.contains(nodeIndex)) {
+                continue;
+            }
+            seenNodes.insert(nodeIndex);
+            const QJsonObject node = m_doc.node(nodeIndex);
+            QString comment = node.value(QStringLiteral("comment")).toString();
+            if (comment.isEmpty()) {
+                comment = QStringLiteral("未命名");
+            }
+            const QString type = node.value(QStringLiteral("type")).toString();
+            QAction *action = menu.addAction(
+                QStringLiteral("%1 [%2]").arg(comment, KeyMapDocument::typeText(type)));
+            action->setData(nodeIndex);
         }
-    }
-    if (best < 0) {
-        selectNode(-2);
-        event->accept();
+        QAction *selected = menu.exec(event->globalPos());
+        if (selected) {
+            selectNode(selected->data().toInt());
+        }
         return;
     }
-    const KeyMapEditorHandle hit = handles.at(best);
+
+    if (event->button() != Qt::LeftButton) {
+        return;
+    }
+
+    const QPointF mousePos = event->pos();
+    const QVector<KeyMapEditorHandle> ordered = hitTestAnchors(mousePos);
+    if (ordered.isEmpty()) {
+        m_pressed = false;
+        m_cycleAdvanceOnRelease = false;
+        m_hasLastClick = false;
+        m_cycleHandles.clear();
+        m_cycleIndex = -1;
+        selectNode(-2);
+        return;
+    }
+
+    // 同一位置重复点击时，在当前重叠候选之间循环切换；否则按优先级选首候选
+    const bool sameSpot = m_hasLastClick && QLineF(mousePos, m_lastClickPos).length() <= 8.0
+                          && m_cycleHandles.size() > 1 && m_cycleIndex >= 0
+                          && m_cycleIndex < m_cycleHandles.size()
+                          && m_cycleHandles.at(m_cycleIndex).nodeIndex == m_selected;
+    int chosenIndex = 0;
+    KeyMapEditorHandle chosen;
+    if (sameSpot) {
+        chosenIndex = m_cycleIndex;
+        chosen = m_cycleHandles.at(chosenIndex);
+        m_cycleAdvanceOnRelease = true;
+    } else {
+        m_cycleAdvanceOnRelease = false;
+        if ((event->modifiers() & (Qt::AltModifier | Qt::ControlModifier)) && m_selected != -2) {
+            int current = -1;
+            for (int i = 0; i < ordered.size(); ++i) {
+                if (ordered.at(i).nodeIndex == m_selected) {
+                    current = i;
+                    break;
+                }
+            }
+            if (current >= 0 && ordered.size() > 1) {
+                chosenIndex = (current + 1) % ordered.size();
+            }
+        }
+        chosen = ordered.at(chosenIndex);
+        m_cycleHandles = ordered;
+        m_cycleIndex = chosenIndex;
+    }
+
     const QPointF norm((mousePos.x() - m_videoRect.left()) / double(m_videoRect.width()),
                        (mousePos.y() - m_videoRect.top()) / double(m_videoRect.height()));
-    m_dragging = true;
+    m_pressed = true;
+    m_pressWidgetPos = mousePos;
+    m_dragging = false;
     m_dragUndoPushed = false;
     m_dragPreviewPrepared = false;
     m_dragPreviewActive = false;
-    m_dragNode = hit.nodeIndex;
-    m_dragField = hit.field;
-    m_dragSubIndex = hit.subIndex;
-    m_dragOffset = hit.pos - norm;
-    if (m_selected != m_dragNode) {
-        selectNode(m_dragNode);
+    m_dragNode = chosen.nodeIndex;
+    m_dragField = chosen.field;
+    m_dragSubIndex = chosen.subIndex;
+    m_dragOffset = chosen.pos - norm;
+    clearHoverState();
+    if (m_selected != chosen.nodeIndex) {
+        selectNode(chosen.nodeIndex);
+    } else {
+        update();
     }
     event->accept();
 }
@@ -706,7 +881,23 @@ void KeyMapEditorOverlay::mousePressEvent(QMouseEvent *event)
 void KeyMapEditorOverlay::mouseMoveEvent(QMouseEvent *event)
 {
     event->accept();
+    if (m_pressed && !m_dragging) {
+        if (!(event->buttons() & Qt::LeftButton)) {
+            return;
+        }
+        if (QLineF(event->pos(), m_pressWidgetPos).length() <= kDragStartThreshold) {
+            return;
+        }
+        // 超过阈值才进入拖拽，避免点击重叠区时误拖节点
+        m_dragging = true;
+        m_dragUndoPushed = false;
+        m_dragPreviewPrepared = false;
+        m_dragPreviewActive = false;
+        m_cycleAdvanceOnRelease = false;
+        clearHoverState();
+    }
     if (!m_dragging) {
+        updateHoverState(event->pos());
         return;
     }
     if (m_videoRect.isEmpty()) {
@@ -732,12 +923,33 @@ void KeyMapEditorOverlay::mouseMoveEvent(QMouseEvent *event)
 void KeyMapEditorOverlay::mouseReleaseEvent(QMouseEvent *event)
 {
     event->accept();
-    if (m_dragging && event->button() == Qt::LeftButton) {
+    if (event->button() != Qt::LeftButton) {
+        return;
+    }
+    if (m_dragging) {
         m_dragging = false;
+        m_pressed = false;
         m_dragPreviewPrepared = false;
         m_dragPreviewActive = false;
+        m_cycleAdvanceOnRelease = false;
+        m_hasLastClick = false;
+        m_cycleHandles.clear();
+        m_cycleIndex = -1;
         rebuildForm();
         refreshParseNow();
+    } else if (m_pressed) {
+        m_pressed = false;
+        if (m_cycleAdvanceOnRelease && m_cycleHandles.size() > 1) {
+            m_cycleIndex = (m_cycleIndex + 1) % m_cycleHandles.size();
+            const KeyMapEditorHandle next = m_cycleHandles.at(m_cycleIndex);
+            if (m_selected != next.nodeIndex) {
+                selectNode(next.nodeIndex);
+            }
+        }
+        m_cycleAdvanceOnRelease = false;
+        m_hasLastClick = true;
+        m_lastClickPos = event->pos();
+        updateHoverState(event->pos());
     }
 }
 

@@ -137,6 +137,8 @@ set(QC_UI_SOURCES
     ui/keymapeditorform.cpp
     ui/keymapeditorhandles.h
     ui/keymapeditorhandles.cpp
+    ui/keymapeditorhit.h
+    ui/keymapeditorhit.cpp
     ui/keymappanelgeometry.h
     ui/keymappanelgeometry.cpp
     ui/windowgeometry.h
@@ -692,6 +694,7 @@ if(TARGET Qt${QT_VERSION_MAJOR}::Test)
         ui/keymapeditor.cpp
         ui/keymapeditorform.cpp
         ui/keymapeditorhandles.cpp
+        ui/keymapeditorhit.cpp
         ui/keymappanelgeometry.cpp
     )
     target_include_directories(qtscrcpy-keymap-editor-tests PRIVATE
@@ -712,6 +715,25 @@ if(TARGET Qt${QT_VERSION_MAJOR}::Test)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
     )
     add_test(NAME qtscrcpy-keymap-editor-tests COMMAND qtscrcpy-keymap-editor-tests)
+
+    #
+    # 单元测试：编辑器重叠命中排序纯函数
+    #
+    add_executable(qtscrcpy-keymap-hit-tests
+        tests/tst_keymapeditorhit.cpp
+        ui/keymapeditorhit.cpp
+    )
+    target_include_directories(qtscrcpy-keymap-hit-tests PRIVATE
+        ui
+    )
+    target_link_libraries(qtscrcpy-keymap-hit-tests PRIVATE
+        Qt${QT_VERSION_MAJOR}::Test
+        Qt${QT_VERSION_MAJOR}::Core
+    )
+    set_target_properties(qtscrcpy-keymap-hit-tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../output/${QC_CPU_ARCH}/${CMAKE_BUILD_TYPE}/$<0:>"
+    )
+    add_test(NAME qtscrcpy-keymap-hit-tests COMMAND qtscrcpy-keymap-hit-tests)
 
     #
     # 单元测试：编辑器面板定位纯几何函数
