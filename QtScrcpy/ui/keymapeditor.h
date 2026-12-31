@@ -78,6 +78,8 @@ private:
 
     QVector<Handle> collectHandles(int nodeIndex) const;
     QVector<Handle> collectAllHandles() const;
+    // 锚点的可点击/可拖拽半径（像素）：与渲染层的大圆/方向盘的尺寸口径一致
+    double handleRadiusPx(const Handle &handle, const QSize &videoSize) const;
     bool handlePos(int nodeIndex, const QString &field, int subIndex, QPointF *pos) const;
     void setHandlePos(int nodeIndex, const QString &field, int subIndex, const QPointF &pos, bool pushUndo);
 

@@ -36,7 +36,8 @@ void drawKeyCircle(QPainter &painter, const QSize &size, const QPointF &pos, int
 
 void drawClickNode(QPainter &painter, const QSize &size, const KeyMap::KeyNode &node)
 {
-    const int radius = qMax(6, qRound(node.radius * qMax(size.width(), size.height())));
+    const double normRadius = node.radius > 0.0 ? node.radius : 0.015;
+    const int radius = qMax(6, qRound(normRadius * qMax(size.width(), size.height())));
     drawKeyCircle(painter, size, node.pos, radius, KeyMapRenderer::keyNodeText(node));
 }
 
@@ -195,8 +196,9 @@ void KeyMapRenderer::paint(QPainter &painter, const QSize &size, const KeyMap &k
     const QVector<const KeyMap::KeyMapNode *> burstList = keyMap.nodesOfType(KeyMap::KMT_BURST_CLICK);
     for (const KeyMap::KeyMapNode *item : burstList) {
         const auto &node = item->data.burstClick.keyNode;
+        const double normRadius = node.radius > 0.0 ? node.radius : 0.015;
         drawKeyCircle(painter, size, node.pos,
-                      qMax(clickRadius, qRound(node.radius * qMax(size.width(), size.height()))),
+                      qMax(6, qRound(normRadius * qMax(size.width(), size.height()))),
                       keyNodeText(node) + QStringLiteral("\n×%1").arg(item->data.burstClick.rate));
     }
 

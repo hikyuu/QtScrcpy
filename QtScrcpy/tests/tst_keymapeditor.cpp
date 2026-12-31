@@ -1,6 +1,8 @@
 #include <QtTest/QtTest>
 
+#include <QApplication>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QTemporaryDir>
 
@@ -41,6 +43,7 @@ private slots:
     void smokeCreateSelectEveryTypeAndSave();
     void addAndSaveNode();
     void collapsePanelShrinksGeometry();
+    void clickInsideLargeCircleSelectsAndDrags();
 };
 
 void KeyMapEditorTest::smokeCreateSelectEveryTypeAndSave()
@@ -161,6 +164,58 @@ void KeyMapEditorTest::collapsePanelShrinksGeometry()
     QTest::mouseClick(expandButton, Qt::LeftButton);
     QCoreApplication::processEvents();
     QVERIFY(panel->height() > 48);
+}
+
+void KeyMapEditorTest::clickInsideLargeCircleSelectsAndDrags()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("hit.json"));
+    const QString script = QStringLiteral(
+        "{\"switchKey\":\"Key_QuoteLeft\",\"keyMapNodes\":["
+        "{\"comment\":\"节点0\",\"type\":\"KMT_CLICK\",\"key\":\"Key_A\",\"pos\":{\"x\":0.2,\"y\":0.2}},"
+        "{\"comment\":\"节点1\",\"type\":\"KMT_CLICK\",\"key\":\"Key_B\",\"pos\":{\"x\":0.5,\"y\":0.5},\"radius\":0.05}]}");
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(script.toUtf8());
+    file.close();
+
+    KeyMapEditorOverlay overlay(nullptr, path, script);
+    overlay.resize(900, 600);
+    overlay.setVideoRect(QRect(0, 0, 600, 600));
+    overlay.show();
+    QCoreApplication::processEvents();
+
+    QListWidget *list = overlay.findChild<QListWidget *>();
+    QVERIFY(list);
+    QCOMPARE(list->currentRow(), 1);
+
+    // 半径 0.05 * 600 = 30px，在距圆心 24px 处点击（旧逻辑 14px 命中半径选不中）
+    QTest::mousePress(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(324, 300));
+    QCoreApplication::processEvents();
+    QCOMPARE(list->currentRow(), 2);
+
+    // 按住大圆内任意位置拖动，节点跟随移动
+    QMouseEvent moveEvent(QEvent::MouseMove, QPointF(384, 300), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&overlay, &moveEvent);
+    QCoreApplication::processEvents();
+    QTest::mouseRelease(&overlay, Qt::LeftButton, Qt::NoModifier, QPoint(384, 300));
+    QCoreApplication::processEvents();
+
+    QPushButton *saveButton = findButton(&overlay, QStringLiteral("保存"));
+    QVERIFY(saveButton);
+    QTest::mouseClick(saveButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+
+    KeyMapDocument saved;
+    QString error;
+    QVERIFY2(saved.loadFile(path, &error), qPrintable(error));
+    const QJsonObject moved = saved.node(1);
+    QVERIFY2(KeyMapDocument::hasPos(moved, QStringLiteral("pos")), "pos missing");
+    const QPointF pos = KeyMapDocument::pos(moved, QStringLiteral("pos"));
+    QVERIFY2(qAbs(pos.x() - 0.6) < 0.001, qPrintable(QString::number(pos.x())));
+    QVERIFY2(qAbs(pos.y() - 0.5) < 0.001, qPrintable(QString::number(pos.y())));
+    QCOMPARE(saved.node(0).value(QStringLiteral("comment")).toString(), QStringLiteral("节点0"));
 }
 
 QTEST_MAIN(KeyMapEditorTest)

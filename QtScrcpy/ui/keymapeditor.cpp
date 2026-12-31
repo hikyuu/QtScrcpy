@@ -54,8 +54,6 @@ QString keyDisplayName(const QString &name)
     return name;
 }
 
-const int kHandleHitRadius = 14;
-
 } // namespace
 
 // 按键捕获按钮：点击进入捕获态，接收下一次键盘/鼠标按键并发出枚举名（如 Key_A / LeftButton）
@@ -659,6 +657,55 @@ QVector<KeyMapEditorOverlay::Handle> KeyMapEditorOverlay::collectAllHandles() co
     return handles;
 }
 
+double KeyMapEditorOverlay::handleRadiusPx(const Handle &handle, const QSize &videoSize) const
+{
+    const double maxSide = qMax(videoSize.width(), videoSize.height());
+    const double minSide = qMin(videoSize.width(), videoSize.height());
+    double radius = 0.015 * maxSide;
+    if (handle.nodeIndex == -1) {
+        radius = 0.018 * minSide;
+        return qMax<double>(14.0, qRound(radius));
+    }
+    if (handle.nodeIndex < 0 || handle.nodeIndex >= m_doc.nodeCount()) {
+        return 14.0;
+    }
+    const QJsonObject node = m_doc.node(handle.nodeIndex);
+    const QString type = node.value(QStringLiteral("type")).toString();
+    if (type == QStringLiteral("KMT_CLICK")) {
+        const double normRadius = node.value(QStringLiteral("radius")).toDouble(0.015);
+        radius = (normRadius > 0.0 ? normRadius : 0.015) * maxSide;
+    } else if (type == QStringLiteral("KMT_CLICK_TWICE") || type == QStringLiteral("KMT_MOBA_SKILL")
+               || type == QStringLiteral("KMT_BURST_CLICK")) {
+        radius = 0.015 * maxSide;
+    } else if (type == QStringLiteral("KMT_CLICK_MULTI")) {
+        radius = 0.015 * maxSide;
+    } else if (type == QStringLiteral("KMT_STEER_WHEEL")) {
+        const double maxOffset = qMax(qMax(node.value(QStringLiteral("leftOffset")).toDouble(0.0),
+                                           node.value(QStringLiteral("rightOffset")).toDouble(0.0)),
+                                      qMax(node.value(QStringLiteral("upOffset")).toDouble(0.0),
+                                           node.value(QStringLiteral("downOffset")).toDouble(0.0)));
+        radius = qBound(0.03, maxOffset, 0.2) * maxSide;
+    } else if (type == QStringLiteral("KMT_DRAG") || type == QStringLiteral("KMT_PRESS_RELEASE")) {
+        radius = 0.018 * maxSide;
+    } else if (type == QStringLiteral("KMT_MOBA_WHEEL")) {
+        if (handle.field == QStringLiteral("wheelCenterPos")) {
+            radius = 0.07 * minSide;
+        } else if (handle.field == QStringLiteral("characterCenterPos")) {
+            radius = 0.018 * minSide;
+        } else if (handle.field == QStringLiteral("skillCancelPos")) {
+            radius = 0.028 * minSide;
+        } else {
+            radius = 0.07 * minSide;
+        }
+    } else if (type == QStringLiteral("KMT_MOBA_ATTACK")) {
+        radius = 0.015 * maxSide;
+    } else if (type == QStringLiteral("KMT_ROTARY_TABLE")) {
+        const double normRadius = node.value(QStringLiteral("radius")).toDouble(0.005);
+        radius = (normRadius > 0.0 ? normRadius : 0.005) * maxSide;
+    }
+    return qMax<double>(14.0, qRound(radius));
+}
+
 bool KeyMapEditorOverlay::handlePos(int nodeIndex, const QString &field, int subIndex, QPointF *pos) const
 {
     if (!pos) {
@@ -1114,16 +1161,19 @@ void KeyMapEditorOverlay::paintEvent(QPaintEvent *event)
 
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
-    const QVector<Handle> handles = collectAllHandles();
-    for (int i = 0; i < handles.size(); ++i) {
-        const Handle &h = handles.at(i);
-        const QPointF p = m_videoRect.topLeft()
-                          + QPointF(h.pos.x() * m_videoRect.width(), h.pos.y() * m_videoRect.height());
-        const bool selected = (h.nodeIndex == m_selected);
-        const int radius = selected ? 9 : 5;
-        painter.setPen(QPen(selected ? QColor(255, 214, 10, 255) : QColor(255, 255, 255, 170), selected ? 3 : 2));
-        painter.setBrush(QBrush(selected ? QColor(255, 214, 10, 70) : QColor(0, 0, 0, 90)));
-        painter.drawEllipse(p, radius, radius);
+    // 选中态高亮直接贴合节点自身的可点击区域，不再叠画同心小圆点
+    if (m_selected >= -1) {
+        const QVector<Handle> selectedHandles = collectHandles(m_selected);
+        const QSize videoSize = m_videoRect.size();
+        for (int i = 0; i < selectedHandles.size(); ++i) {
+            const Handle &h = selectedHandles.at(i);
+            const QPointF p = m_videoRect.topLeft()
+                              + QPointF(h.pos.x() * m_videoRect.width(), h.pos.y() * m_videoRect.height());
+            const double radius = handleRadiusPx(h, videoSize) + 1.0;
+            painter.setPen(QPen(QColor(255, 214, 10, 255), 3));
+            painter.setBrush(QBrush(QColor(255, 214, 10, 36)));
+            painter.drawEllipse(p, radius, radius);
+        }
     }
     painter.restore();
 
@@ -1131,10 +1181,10 @@ void KeyMapEditorOverlay::paintEvent(QPaintEvent *event)
     painter.save();
     painter.setPen(QPen(QColor(255, 255, 255, 230)));
     painter.setBrush(QBrush(QColor(0, 0, 0, 150)));
-    const QRect hintRect(m_videoRect.left() + 8, m_videoRect.top() + 8, 430, 26);
+    const QRect hintRect(m_videoRect.left() + 8, m_videoRect.top() + 8, 460, 26);
     painter.drawRect(hintRect);
     painter.drawText(hintRect.adjusted(6, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft,
-                     QStringLiteral("编辑模式：拖动圆点调整位置，右侧面板绑定按键与参数"));
+                     QStringLiteral("编辑模式：点击或拖动按键区域调整位置，右侧面板绑定按键与参数"));
     painter.restore();
 }
 
@@ -1147,14 +1197,18 @@ void KeyMapEditorOverlay::mousePressEvent(QMouseEvent *event)
 
     const QVector<Handle> handles = collectAllHandles();
     const QPointF mousePos = event->pos();
+    const QSize videoSize = m_videoRect.size();
     int best = -1;
-    double bestDistance = kHandleHitRadius;
+    double bestDistance = 0.0;
     for (int i = 0; i < handles.size(); ++i) {
         const Handle &h = handles.at(i);
         const QPointF p = m_videoRect.topLeft()
                           + QPointF(h.pos.x() * m_videoRect.width(), h.pos.y() * m_videoRect.height());
         const double distance = QLineF(mousePos, p).length();
-        if (distance <= bestDistance) {
+        if (distance > handleRadiusPx(h, videoSize)) {
+            continue;
+        }
+        if (best < 0 || distance < bestDistance) {
             bestDistance = distance;
             best = i;
         }
