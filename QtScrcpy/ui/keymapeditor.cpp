@@ -6,7 +6,9 @@
 #include <QFileInfo>
 #include <QFocusEvent>
 #include <QFormLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QJsonArray>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -18,14 +20,18 @@
 #include <QMetaEnum>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
+#include <QShowEvent>
 #include <QSignalBlocker>
+#include <QSizePolicy>
 #include <QSpinBox>
 #include <QStringList>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <cstring>
 
+#include "keymappanelgeometry.h"
 #include "keymaprenderer.h"
 
 namespace {
@@ -171,30 +177,46 @@ KeyMapEditorOverlay::KeyMapEditorOverlay(QWidget *parent, const QString &filePat
     QVBoxLayout *panelLayout = new QVBoxLayout(m_panel);
     panelLayout->setContentsMargins(8, 8, 8, 8);
     panelLayout->setSpacing(6);
+    panelLayout->setSizeConstraint(QLayout::SetNoConstraint);
 
-    QLabel *titleLabel = new QLabel(QStringLiteral("键位编辑器：%1").arg(QFileInfo(filePath).fileName()), m_panel);
-    titleLabel->setStyleSheet(QStringLiteral("font-weight: bold;"));
-    panelLayout->addWidget(titleLabel);
+    QHBoxLayout *titleRow = new QHBoxLayout();
+    m_titleLabel = new QLabel(m_panel);
+    m_titleLabel->setStyleSheet(QStringLiteral("font-weight: bold;"));
+    m_titleLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_titleLabel->setMinimumWidth(0);
+    titleRow->addWidget(m_titleLabel, 1);
+    m_collapseBtn = new QPushButton(QStringLiteral("收起"), m_panel);
+    m_collapseBtn->setFixedWidth(52);
+    titleRow->addWidget(m_collapseBtn);
+    panelLayout->addLayout(titleRow);
+    updatePanelTitle();
 
-    m_nodeList = new QListWidget(m_panel);
+    m_body = new QWidget(m_panel);
+    m_body->setStyleSheet(QStringLiteral("background: transparent;"));
+    QVBoxLayout *bodyLayout = new QVBoxLayout(m_body);
+    bodyLayout->setContentsMargins(0, 0, 0, 0);
+    bodyLayout->setSpacing(6);
+    panelLayout->addWidget(m_body, 1);
+
+    m_nodeList = new QListWidget(m_body);
     m_nodeList->setFixedHeight(150);
-    panelLayout->addWidget(m_nodeList);
+    bodyLayout->addWidget(m_nodeList);
 
     QHBoxLayout *addRow = new QHBoxLayout();
-    m_addType = new QComboBox(m_panel);
+    m_addType = new QComboBox(m_body);
     const QStringList types = KeyMapDocument::nodeTypeNames();
     for (int i = 0; i < types.size(); ++i) {
         m_addType->addItem(QStringLiteral("%1 (%2)").arg(KeyMapDocument::typeText(types.at(i)), types.at(i)), types.at(i));
     }
     addRow->addWidget(m_addType, 1);
-    m_addBtn = new QPushButton(QStringLiteral("添加"), m_panel);
+    m_addBtn = new QPushButton(QStringLiteral("添加"), m_body);
     addRow->addWidget(m_addBtn);
-    panelLayout->addLayout(addRow);
+    bodyLayout->addLayout(addRow);
 
-    m_deleteBtn = new QPushButton(QStringLiteral("删除选中节点"), m_panel);
-    panelLayout->addWidget(m_deleteBtn);
+    m_deleteBtn = new QPushButton(QStringLiteral("删除选中节点"), m_body);
+    bodyLayout->addWidget(m_deleteBtn);
 
-    m_scroll = new QScrollArea(m_panel);
+    m_scroll = new QScrollArea(m_body);
     m_scroll->setWidgetResizable(true);
     m_scroll->setFrameShape(QFrame::NoFrame);
     m_formWidget = new QWidget(m_scroll);
@@ -203,20 +225,24 @@ KeyMapEditorOverlay::KeyMapEditorOverlay(QWidget *parent, const QString &filePat
     m_formLayout->setContentsMargins(0, 0, 0, 0);
     m_formLayout->setSpacing(6);
     m_scroll->setWidget(m_formWidget);
-    panelLayout->addWidget(m_scroll, 1);
+    bodyLayout->addWidget(m_scroll, 1);
 
-    m_statusLabel = new QLabel(m_panel);
+    m_statusLabel = new QLabel(m_body);
     m_statusLabel->setWordWrap(true);
-    panelLayout->addWidget(m_statusLabel);
+    bodyLayout->addWidget(m_statusLabel);
 
     QHBoxLayout *buttonRow = new QHBoxLayout();
-    m_undoBtn = new QPushButton(QStringLiteral("撤销"), m_panel);
-    m_saveBtn = new QPushButton(QStringLiteral("保存"), m_panel);
-    m_closeBtn = new QPushButton(QStringLiteral("关闭"), m_panel);
+    m_undoBtn = new QPushButton(QStringLiteral("撤销"), m_body);
+    m_saveBtn = new QPushButton(QStringLiteral("保存"), m_body);
+    m_closeBtn = new QPushButton(QStringLiteral("关闭"), m_body);
     buttonRow->addWidget(m_undoBtn);
     buttonRow->addWidget(m_saveBtn);
     buttonRow->addWidget(m_closeBtn);
-    panelLayout->addLayout(buttonRow);
+    bodyLayout->addLayout(buttonRow);
+
+    connect(m_collapseBtn, &QPushButton::clicked, this, [this]() {
+        setPanelCollapsed(!m_panelCollapsed);
+    });
 
     connect(m_nodeList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
         if (item) {
@@ -272,6 +298,7 @@ KeyMapEditorOverlay::~KeyMapEditorOverlay()
 void KeyMapEditorOverlay::setVideoRect(const QRect &rect)
 {
     m_videoRect = rect;
+    layoutPanel();
     update();
 }
 
@@ -285,14 +312,107 @@ void KeyMapEditorOverlay::requestClose()
     onClose();
 }
 
+void KeyMapEditorOverlay::applyPanelMode(bool outside)
+{
+    if (!m_panel) {
+        return;
+    }
+    m_panelOutside = outside;
+    if (m_panel->isWindow() == outside) {
+        return;
+    }
+    m_panel->hide();
+    m_panel->setParent(this, outside ? (Qt::Tool | Qt::FramelessWindowHint) : Qt::Widget);
+    if (outside) {
+        m_panel->setObjectName(QStringLiteral("KeyMapEditorPanel"));
+    }
+}
+
+void KeyMapEditorOverlay::setPanelCollapsed(bool collapsed)
+{
+    m_panelCollapsed = collapsed;
+    if (m_collapseBtn) {
+        m_collapseBtn->setText(collapsed ? QStringLiteral("展开") : QStringLiteral("收起"));
+    }
+    if (m_body) {
+        m_body->setVisible(!collapsed);
+    }
+    if (m_panel && m_panel->layout()) {
+        m_panel->layout()->activate();
+    }
+    updatePanelTitle();
+    layoutPanel();
+}
+
+void KeyMapEditorOverlay::updatePanelTitle()
+{
+    if (!m_titleLabel) {
+        return;
+    }
+    const QString name = QFileInfo(m_filePath).fileName();
+    m_titleLabel->setText(m_panelCollapsed ? QStringLiteral("键位：%1").arg(name)
+                                           : QStringLiteral("键位编辑器：%1").arg(name));
+}
+
 void KeyMapEditorOverlay::layoutPanel()
 {
     if (!m_panel) {
         return;
     }
-    const int panelWidth = qMin(340, qMax(260, width() - 24));
-    const int panelHeight = qMax(120, height() - 16);
-    m_panel->setGeometry(qMax(4, width() - panelWidth - 8), 8, panelWidth, panelHeight);
+    QWidget *top = window();
+    if (!top) {
+        top = this;
+    }
+    const QPoint overlayOrigin = mapToGlobal(QPoint(0, 0));
+    const QRect frameGlobal = top->frameGeometry();
+    QRect videoGlobal = QRect(overlayOrigin + m_videoRect.topLeft(), m_videoRect.size());
+    if (!m_videoRect.isValid() || m_videoRect.isEmpty()) {
+        videoGlobal = top->geometry();
+    }
+
+    QScreen *screen = QGuiApplication::screenAt(frameGlobal.center());
+    if (!screen) {
+        screen = top->screen();
+    }
+    if (!screen) {
+        screen = QGuiApplication::primaryScreen();
+    }
+    const QRect screenAvailable = screen ? screen->availableGeometry() : frameGlobal;
+
+    KeyMapPanelGeometryInput input;
+    input.frameGlobal = frameGlobal;
+    input.videoGlobal = videoGlobal;
+    input.screenAvailable = screenAvailable;
+    input.gap = 8;
+    input.margin = 8;
+    input.allowOutside = !(top->isFullScreen() || top->isMaximized());
+    if (m_panelCollapsed) {
+        input.panelSize = QSize(220, 48);
+    } else {
+        input.panelSize = QSize(qBound(260, frameGlobal.width() * 35 / 100, 340), 0);
+    }
+    const QVector<Handle> handles = collectAllHandles();
+    for (int i = 0; i < handles.size(); ++i) {
+        input.handlePositions.append(handles.at(i).pos);
+    }
+
+    const KeyMapPanelGeometryResult result = computeKeyMapPanelGeometry(input);
+    applyPanelMode(result.outside);
+    if (result.outside) {
+        m_panel->setGeometry(result.globalGeometry);
+    } else {
+        m_panel->setGeometry(result.globalGeometry.translated(-overlayOrigin));
+    }
+    if (isVisible()) {
+        if (!m_panel->isVisible()) {
+            m_panel->show();
+        }
+        if (!result.outside) {
+            m_panel->raise();
+        }
+    } else {
+        m_panel->hide();
+    }
 }
 
 void KeyMapEditorOverlay::clearForm()
@@ -959,6 +1079,20 @@ void KeyMapEditorOverlay::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
     layoutPanel();
+}
+
+void KeyMapEditorOverlay::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    layoutPanel();
+}
+
+void KeyMapEditorOverlay::hideEvent(QHideEvent *event)
+{
+    QWidget::hideEvent(event);
+    if (m_panel) {
+        m_panel->hide();
+    }
 }
 
 void KeyMapEditorOverlay::paintEvent(QPaintEvent *event)

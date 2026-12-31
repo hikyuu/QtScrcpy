@@ -50,6 +50,8 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
     struct Handle
@@ -61,6 +63,9 @@ private:
     };
 
     void layoutPanel();
+    void applyPanelMode(bool outside);
+    void setPanelCollapsed(bool collapsed);
+    void updatePanelTitle();
     void rebuildNodeList();
     void rebuildForm();
     void clearForm();
@@ -107,6 +112,9 @@ private:
     QString m_filePath;
 
     QWidget *m_panel = nullptr;
+    QWidget *m_body = nullptr;
+    QLabel *m_titleLabel = nullptr;
+    QPushButton *m_collapseBtn = nullptr;
     QListWidget *m_nodeList = nullptr;
     QComboBox *m_addType = nullptr;
     QPushButton *m_addBtn = nullptr;
@@ -127,6 +135,8 @@ private:
 
     QRect m_videoRect;
     int m_selected = -2; // -2 未选中, -1 全局设置, >=0 节点下标
+    bool m_panelCollapsed = false;
+    bool m_panelOutside = false;
 
     // 画布拖拽状态
     bool m_dragging = false;

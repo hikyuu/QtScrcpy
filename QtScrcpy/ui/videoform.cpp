@@ -1092,6 +1092,20 @@ void VideoForm::resizeEvent(QResizeEvent *event)
     }
 }
 
+void VideoForm::moveEvent(QMoveEvent *event)
+{
+    QWidget::moveEvent(event);
+    updateKeyMapEditorGeometry();
+}
+
+void VideoForm::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange) {
+        updateKeyMapEditorGeometry();
+    }
+}
+
 void VideoForm::closeEvent(QCloseEvent *event)
 {
     Q_UNUSED(event)

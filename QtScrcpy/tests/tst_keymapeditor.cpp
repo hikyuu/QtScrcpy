@@ -40,6 +40,7 @@ class KeyMapEditorTest : public QObject
 private slots:
     void smokeCreateSelectEveryTypeAndSave();
     void addAndSaveNode();
+    void collapsePanelShrinksGeometry();
 };
 
 void KeyMapEditorTest::smokeCreateSelectEveryTypeAndSave()
@@ -124,6 +125,42 @@ void KeyMapEditorTest::addAndSaveNode()
     QCOMPARE(saved.nodeCount(), 2);
     QVERIFY2(saved.validate().isEmpty(), qPrintable(saved.validate()));
     QCOMPARE(saved.node(0).value(QStringLiteral("comment")).toString(), QStringLiteral("旧节点"));
+}
+
+void KeyMapEditorTest::collapsePanelShrinksGeometry()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("collapse.json"));
+    const QString script = QStringLiteral(
+        "{\"switchKey\":\"Key_QuoteLeft\",\"keyMapNodes\":["
+        "{\"comment\":\"节点\",\"type\":\"KMT_CLICK\",\"key\":\"Key_A\",\"pos\":{\"x\":0.5,\"y\":0.5}}]}");
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(script.toUtf8());
+    file.close();
+
+    KeyMapEditorOverlay overlay(nullptr, path, script);
+    overlay.resize(900, 600);
+    overlay.setVideoRect(QRect(0, 0, 560, 600));
+    overlay.show();
+    QCoreApplication::processEvents();
+
+    QWidget *panel = overlay.findChild<QWidget *>(QStringLiteral("KeyMapEditorPanel"));
+    QVERIFY(panel);
+    QVERIFY(panel->height() > 48);
+
+    QPushButton *collapseButton = findButton(&overlay, QStringLiteral("收起"));
+    QVERIFY(collapseButton);
+    QTest::mouseClick(collapseButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+    QCOMPARE(panel->height(), 48);
+
+    QPushButton *expandButton = findButton(&overlay, QStringLiteral("展开"));
+    QVERIFY(expandButton);
+    QTest::mouseClick(expandButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+    QVERIFY(panel->height() > 48);
 }
 
 QTEST_MAIN(KeyMapEditorTest)
