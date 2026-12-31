@@ -1,234 +1,309 @@
 {
-  "moba": true,
-  "cursor": "lol",
-  "packages": ["com.tencent.lolm", "com.riotgames.league.wildrift"],
-  "switchKey": "Key_QuoteLeft",
-  "keyMapNodes": [
-    {
-      "comment": "右键轮盘",
-      "type": "KMT_MOBA_WHEEL",
-      "key": "RightButton",
-      "mouseControlMode": "toggle",
-      "latchKey": "Key_A",
-      "releaseKey": "Key_S",
-      "directionCombineDelay": 100,
-      "skillCancelKey": "BackButton",
-      "skillCancelPos": {"x": 0.885465, "y": 0.410995},
-      "speedRatio": 5,
-      "characterCenterPos": {"x": 0.5, "y": 0.56},
-      "wheelCenterPos":  {"x": 0.14186, "y": 0.750436},
-    "skillOffset": 1
-    },
-    {
-      "comment": "技能1",
-      "type": "KMT_MOBA_SKILL",
-      "key": "Key_Q",
-      "pos": {"x": 0.715116, "y": 0.879581},
-      "speedRatio": 3.3
-    },
-    {
-      "comment": "技能2",
-      "type": "KMT_MOBA_SKILL",
-      "key": "Key_W",
-      "pos": {"x": 0.752326, "y": 0.782723},
-      "speedRatio": 3.3
-    },
-    {
-      "comment": "技能3",
-      "type": "KMT_MOBA_SKILL",
-      "key": "Key_E",
-      "pos": {"x": 0.807558, "y": 0.710297},
-      "speedRatio": 3.3
-    },
-    {
-      "comment": "技能4",
-      "type": "KMT_MOBA_SKILL",
-      "key": "Key_R",
-      "pos": {"x": 0.86686, "y": 0.653578},
-      "speedRatio": 3.3
-    },
-    {
-      "comment": "快速施法1",
-      "type": "KMT_CLICK",
-      "key": "Key_Z",
-      "pos": {"x": 0.715116, "y": 0.879581}
-    },
-    {
-      "comment": "快速施法2",
-      "key": "Key_X",
-      "type": "KMT_CLICK",
-      "pos": {"x": 0.752326, "y": 0.782723}
-    },
-    {
-      "comment": "快速施法3",
-      "type": "KMT_CLICK",
-      "key": "Key_C",
-      "pos": {"x": 0.807558, "y": 0.710297}
-    },
-    {
-      "comment": "快速施法4",
-      "type": "KMT_CLICK",
-      "key": "Key_V",
-      "pos": {"x": 0.86686, "y": 0.653578}
-    },
-    {
-      "comment": "回城",
-      "type": "KMT_MOBA_SKILL",
-      "key": "Key_B",
-      "pos": {"x": 0.240698, "y": 0.896161},
-      "stopMove": true,
-      "quickCast": true,
-      "speedRatio": 3
-    },
-    {
-      "comment": "召唤师技能1",
-      "type": "KMT_MOBA_SKILL",
-      "key": "Key_D",
-      "pos": {"x": 0.552907, "y": 0.893543},
-      "quickCast": true,
-      "speedRatio": 3
-    },
-    {
-      "comment": "召唤师技能2",
-      "type": "KMT_MOBA_SKILL",
-      "key": "Key_F",
-      "pos": {"x": 0.619186, "y": 0.890925},
-      "quickCast": true,
-      "speedRatio": 3
-    },
-    {
-      "comment": "主动装备",
-      "type": "KMT_CLICK_MULTI",
-      "key": "Key_3",
-      "clickNodes": [
+    "cursor": "lol",
+    "keyMapNodes": [
         {
-          "delay": 0,
-          "pos": {"x": 0.651163, "y": 0.826353}
+            "characterCenterPos": {
+                "x": 0.5,
+                "y": 0.56
+            },
+            "comment": "右键轮盘",
+            "directionCombineDelay": 100,
+            "key": "RightButton",
+            "latchKey": "Key_A",
+            "mouseControlMode": "toggle",
+            "releaseKey": "Key_S",
+            "skillCancelKey": "BackButton",
+            "skillCancelPos": {
+                "x": 0.885465,
+                "y": 0.410995
+            },
+            "skillOffset": 1,
+            "speedRatio": 5,
+            "type": "KMT_MOBA_WHEEL",
+            "wheelCenterPos": {
+                "x": 0.14186,
+                "y": 0.7495100740740741
+            }
+        },
+        {
+            "comment": "技能1",
+            "key": "Key_Q",
+            "pos": {
+                "x": 0.7157332839506172,
+                "y": 0.879581
+            },
+            "speedRatio": 3.3,
+            "type": "KMT_MOBA_SKILL"
+        },
+        {
+            "comment": "技能2",
+            "key": "Key_W",
+            "pos": {
+                "x": 0.752326,
+                "y": 0.782723
+            },
+            "speedRatio": 3.3,
+            "type": "KMT_MOBA_SKILL"
+        },
+        {
+            "comment": "技能3",
+            "key": "Key_E",
+            "pos": {
+                "x": 0.807558,
+                "y": 0.710297
+            },
+            "speedRatio": 3.3,
+            "type": "KMT_MOBA_SKILL"
+        },
+        {
+            "comment": "技能4",
+            "key": "Key_R",
+            "pos": {
+                "x": 0.8705637037037036,
+                "y": 0.6572817037037038
+            },
+            "speedRatio": 3.3,
+            "type": "KMT_MOBA_SKILL"
+        },
+        {
+            "comment": "快速施法1",
+            "key": "Key_Z",
+            "pos": {
+                "x": 0.715116,
+                "y": 0.879581
+            },
+            "switchMap": false,
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "快速施法2",
+            "key": "Key_X",
+            "pos": {
+                "x": 0.752326,
+                "y": 0.782723
+            },
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "快速施法3",
+            "key": "Key_C",
+            "pos": {
+                "x": 0.807558,
+                "y": 0.710297
+            },
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "快速施法4",
+            "key": "Key_V",
+            "pos": {
+                "x": 0.8699464197530864,
+                "y": 0.6563557777777779
+            },
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "回城",
+            "key": "Key_B",
+            "pos": {
+                "x": 0.24193256790123455,
+                "y": 0.896161
+            },
+            "quickCast": true,
+            "speedRatio": 3,
+            "stopMove": true,
+            "type": "KMT_MOBA_SKILL"
+        },
+        {
+            "comment": "召唤师技能1",
+            "key": "Key_D",
+            "pos": {
+                "x": 0.557227987654321,
+                "y": 0.892617074074074
+            },
+            "quickCast": true,
+            "speedRatio": 3,
+            "type": "KMT_MOBA_SKILL"
+        },
+        {
+            "comment": "召唤师技能2",
+            "key": "Key_F",
+            "pos": {
+                "x": 0.6179514320987654,
+                "y": 0.8946287037037036
+            },
+            "quickCast": true,
+            "speedRatio": 3,
+            "type": "KMT_MOBA_SKILL"
+        },
+        {
+            "comment": "插眼",
+            "key": "Key_4",
+            "pos": {
+                "x": 0.8696601481481482,
+                "y": 0.5105249259259259
+            },
+            "quickCast": false,
+            "speedRatio": 3.3,
+            "type": "KMT_MOBA_SKILL"
+        },
+        {
+            "attackPos": {
+                "x": 0.851163,
+                "y": 0.84555
+            },
+            "comment": "普攻",
+            "directionKey": "Key_Space",
+            "key": "LeftButton",
+            "minionPos": {
+                "x": 0.7721004567901234,
+                "y": 0.9255431851851852
+            },
+            "rate": 50,
+            "speedRatio": 3.3,
+            "towerPos": {
+                "x": 0.896512,
+                "y": 0.745201
+            },
+            "type": "KMT_MOBA_ATTACK"
+        },
+        {
+            "comment": "商店",
+            "key": "Key_CapsLock",
+            "pressPos": {
+                "x": 0.031336832098765435,
+                "y": 0.3425690370370371
+            },
+            "releasePos": {
+                "x": 0.9758024691358023,
+                "y": 0.19537037037037033
+            },
+            "switchMap": false,
+            "type": "KMT_PRESS_RELEASE"
+        },
+        {
+            "comment": "对局信息",
+            "key": "Key_Tab",
+            "pressPos": {
+                "x": 0.7418518518518518,
+                "y": 0.025555555555555557
+            },
+            "releasePos": {
+                "x": 0.9765432098765432,
+                "y": 0.1938888888888889
+            },
+            "switchMap": false,
+            "type": "KMT_PRESS_RELEASE"
+        },
+        {
+            "comment": "技能加点1",
+            "key": "Key_Q",
+            "modifier": "Key_Alt",
+            "pos": {
+                "x": 0.688571,
+                "y": 0.805317
+            },
+            "switchMap": false,
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "技能加点2",
+            "key": "Key_W",
+            "modifier": "Key_Alt",
+            "pos": {
+                "x": 0.713008,
+                "y": 0.711645
+            },
+            "switchMap": false,
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "技能加点3",
+            "key": "Key_E",
+            "modifier": "Key_Alt",
+            "pos": {
+                "x": 0.768557,
+                "y": 0.631932
+            },
+            "switchMap": false,
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "装备1",
+            "key": "Key_1",
+            "pos": {
+                "x": 0.0953488,
+                "y": 0.34555
+            },
+            "switchMap": false,
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "装备2",
+            "key": "Key_2",
+            "pos": {
+                "x": 0.0959302,
+                "y": 0.438918
+            },
+            "switchMap": false,
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "战术1",
+            "key": "Key_F1",
+            "pos": {
+                "x": 0.941279,
+                "y": 0.116056
+            },
+            "switchMap": false,
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "战术2",
+            "key": "Key_F2",
+            "pos": {
+                "x": 0.9420041358024692,
+                "y": 0.20490122222222223
+            },
+            "switchMap": false,
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "战术3",
+            "key": "Key_F3",
+            "pos": {
+                "x": 0.9413868518518518,
+                "y": 0.2948321481481482
+            },
+            "switchMap": false,
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "打气表情",
+            "key": "Key_G",
+            "pos": {
+                "x": 0.875462,
+                "y": 0.112754
+            },
+            "radius": 0.025,
+            "switchMap": false,
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "消息菜单",
+            "key": "Key_N",
+            "pos": {
+                "x": 0.84,
+                "y": 0.28
+            },
+            "switchMap": false,
+            "type": "KMT_ROTARY_TABLE"
         }
-      ]
-    },
-    {
-      "comment": "插眼",
-      "type": "KMT_MOBA_SKILL",
-      "key": "Key_4",
-      "pos": {"x": 0.871512, "y": 0.509599},
-      "speedRatio": 3.3
-    },
-    {
-      "comment": "普攻",
-      "type": "KMT_MOBA_ATTACK",
-      "key": "LeftButton",
-      "attackPos": {"x": 0.851163, "y": 0.84555},
-      "minionPos": {"x": 0.781977, "y": 0.915358},
-      "towerPos": {"x": 0.896512, "y": 0.745201},
-      "directionKey": "Key_Space",
-      "speedRatio": 3.3,
-      "rate": 50
-    },
-    {
-      "comment": "商店",
-      "type": "KMT_PRESS_RELEASE",
-      "key": "Key_CapsLock",
-      "pressPos": {"x": 0.0325714, "y": 0.430532},
-    "releasePos": {
-        "x": 0.94,
-        "y": 0.15
-      },
-      "switchMap": false
-    },
-    {
-      "comment": "对局信息",
-      "type": "KMT_PRESS_RELEASE",
-      "key": "Key_Tab",
-      "pressPos": {
-        "x": 0.74,
-        "y": 0.02
-      },
-      "releasePos": {
-        "x": 0.95,
-        "y": 0.18
-      },
-      "switchMap": false
-    },
-    {
-      "comment": "技能加点1",
-      "type": "KMT_CLICK",
-      "key": "Key_Q",
-      "modifier": "Key_Alt",
-      "pos": {"x": 0.688571, "y": 0.805317},
-      "switchMap": false
-    },
-    {
-      "comment": "技能加点2",
-      "type": "KMT_CLICK",
-      "key": "Key_W",
-      "modifier": "Key_Alt",
-      "pos": {
-        "x": 0.713008,
-        "y": 0.711645
-      },
-      "switchMap": false
-    },
-    {
-      "comment": "技能加点3",
-      "type": "KMT_CLICK",
-      "key": "Key_E",
-      "modifier": "Key_Alt",
-      "pos": {"x": 0.768557, "y": 0.631932},
-      "switchMap": false
-    },
-    {
-      "comment": "装备1",
-      "type": "KMT_CLICK",
-      "key": "Key_1",
-      "pos": {"x": 0.0953488, "y": 0.34555},
-      "switchMap": false
-    },
-    {
-      "comment": "装备2",
-      "type": "KMT_CLICK",
-      "key": "Key_2",
-      "pos": {"x": 0.0959302, "y": 0.438918},
-      "switchMap": false
-    },
-    {
-      "comment": "战术1",
-      "type": "KMT_CLICK",
-      "key": "Key_F1",
-      "pos": {"x": 0.941279, "y": 0.116056},
-      "switchMap": false
-    },
-    {
-      "comment": "战术2",
-      "type": "KMT_CLICK",
-      "key": "Key_F2",
-      "pos": {"x": 0.939535, "y": 0.207679},
-      "switchMap": false
-    },
-    {
-      "comment": "战术3",
-      "type": "KMT_CLICK",
-      "key": "Key_F3",
-      "pos": {"x": 0.939535, "y": 0.296684},
-      "switchMap": false
-    },
-    {
-      "comment": "打气表情",
-      "type": "KMT_CLICK",
-      "key": "Key_G",
-      "pos": {"x": 0.875462, "y": 0.112754},
-      "radius": 0.025,
-      "switchMap": false
-    },
-    {
-      "comment": "消息菜单",
-      "type": "KMT_ROTARY_TABLE",
-      "key": "Key_N",
-      "pos": {
-        "x": 0.84,
-        "y": 0.28
-      },
-      "switchMap": false
-    }
-  ]
+    ],
+    "moba": true,
+    "packages": [
+        "com.tencent.lolm",
+        "com.riotgames.league.wildrift"
+    ],
+    "switchKey": "Key_QuoteLeft"
 }

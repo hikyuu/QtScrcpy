@@ -42,6 +42,7 @@ private slots:
     void cursorFlagsEncoding();
     void cursorPacketEncoding();
     void pingPacketEncoding();
+    void activityPacketEncoding();
     void foregroundLineParsing();
     void foregroundExtractionMultilineDedupe();
     void pongLineParsing();
@@ -402,6 +403,27 @@ void CursorStateTest::pingPacketEncoding()
     QCOMPARE(first, seq);
     QCOMPARE(second, quint32(0));
     QCOMPARE(flags, quint32(mouseprotocol::kCursorFlagPing | mouseprotocol::kCursorFlagKeepAlive));
+}
+
+void CursorStateTest::activityPacketEncoding()
+{
+    const QByteArray data = mouseprotocol::encodeActivityPacket();
+    QCOMPARE(data.size(), mouseprotocol::kCursorPacketSize);
+    QCOMPARE(data, mouseprotocol::encodeCursorPacket(
+                       0.0,
+                       0.0,
+                       mouseprotocol::kCursorFlagKeepAlive | mouseprotocol::kCursorFlagActivity));
+    QCOMPARE(mouseprotocol::kCursorFlagActivity, quint32(0x80));
+
+    QDataStream stream(data);
+    stream.setByteOrder(QDataStream::LittleEndian);
+    quint32 xBits = 0;
+    quint32 yBits = 0;
+    quint32 flags = 0;
+    stream >> xBits >> yBits >> flags;
+    QCOMPARE(xBits, quint32(0));
+    QCOMPARE(yBits, quint32(0));
+    QCOMPARE(flags, quint32(mouseprotocol::kCursorFlagKeepAlive | mouseprotocol::kCursorFlagActivity));
 }
 
 void CursorStateTest::pongLineParsing()

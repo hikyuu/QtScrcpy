@@ -1,0 +1,32 @@
+===========================================================================
+ [build] QtScrcpy Debug on Windows
+===========================================================================
+
+  MSVC      : C:\Program Files\Microsoft Visual Studio\2022\Community
+  CMake     : L:\workspace\qt\Tools\CMake_64\bin\cmake.exe
+  Ninja     : C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe
+  Qt        : L:\workspace\qt\5.15.2\msvc2019_64
+  Build dir : D:\workspace\QtScrcpy\build
+  Config    : Debug
+  Output    : D:\workspace\QtScrcpy\output\x64\Debug
+
+[build] configure...
+Not searching for unused variables given on the command line.
+-- [QtScrcpy] Project QtScrcpy 0.0.0
+-- [QtScrcpy] CPU_ARCH:x64
+-- [QtScrcpy] BUILD_TYPE:Debug
+-- [QtScrcpy] C++ compiler ID is: MSVC
+-- [QtScrcpy] Set Warnings as error
+-- [QtScrcpy] Qt version is: 5.15
+-- multi config:QC_IS_MUTIL_CONFIG
+-- [QtScrcpy] QSC_CPU_ARCH:x64
+-- [QtScrcpyCore] QSC_DEPLOY_PATH: D:/workspace/QtScrcpy/QtScrcpy/../output/x64/Debug/$<0:>
+-- Configuring done
+-- Generating done
+-- Build files have been written to: D:/workspace/QtScrcpy/build
+[build] compiling...
+[1/4] Automatic MOC and UIC for target qtscrcpy-keymap-editor-tests
+[2/3] Building CXX object QtScrcpy\CMakeFiles\qtscrcpy-keymap-editor-tests.dir\tests\tst_keymapeditor.cpp.obj
+[3/3] Linking CXX executable D:\workspace\QtScrcpy\output\x64\Debug\qtscrcpy-keymap-editor-tests.exe
+[build] OK: D:\workspace\QtScrcpy\output\x64\Debug\QtScrcpy.exe
+[build] 启动 D:\workspace\QtScrcpy\output\x64\Debug\QtScrcpy.exe

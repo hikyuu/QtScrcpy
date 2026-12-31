@@ -129,8 +129,14 @@ set(QC_UI_SOURCES
     ui/keymaprenderer.cpp
     ui/keymapdocument.h
     ui/keymapdocument.cpp
+    ui/keycapturebutton.h
+    ui/keycapturebutton.cpp
     ui/keymapeditor.h
     ui/keymapeditor.cpp
+    ui/keymapeditorform.h
+    ui/keymapeditorform.cpp
+    ui/keymapeditorhandles.h
+    ui/keymapeditorhandles.cpp
     ui/keymappanelgeometry.h
     ui/keymappanelgeometry.cpp
     ui/windowgeometry.h
@@ -682,7 +688,10 @@ if(TARGET Qt${QT_VERSION_MAJOR}::Test)
         tests/tst_keymapeditor.cpp
         ui/keymapdocument.cpp
         ui/keymaprenderer.cpp
+        ui/keycapturebutton.cpp
         ui/keymapeditor.cpp
+        ui/keymapeditorform.cpp
+        ui/keymapeditorhandles.cpp
         ui/keymappanelgeometry.cpp
     )
     target_include_directories(qtscrcpy-keymap-editor-tests PRIVATE
