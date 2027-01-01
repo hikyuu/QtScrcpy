@@ -9,6 +9,9 @@ WirelessWidget::WirelessWidget(QWidget *parent)
     ui->setupUi(this);
     connect(ui->wirelessConnectBtn, &QPushButton::clicked, this, [this]() { emit connectRequested(); });
     connect(ui->wirelessDisConnectBtn, &QPushButton::clicked, this, [this]() { emit disconnectRequested(); });
+    // IP / 端口输入框回车直接发起无线连接
+    connect(ui->deviceIpEdt, &QLineEdit::returnPressed, this, [this]() { emit connectRequested(); });
+    connect(ui->devicePortEdt, &QLineEdit::returnPressed, this, [this]() { emit connectRequested(); });
 }
 
 WirelessWidget::~WirelessWidget()

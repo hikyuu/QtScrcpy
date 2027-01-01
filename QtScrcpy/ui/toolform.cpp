@@ -1,7 +1,10 @@
 #include <QDebug>
 #include <QHideEvent>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QShowEvent>
+#include <QStyle>
+#include <QStyleOption>
 
 #include "iconhelper.h"
 #include "toolform.h"
@@ -12,6 +15,9 @@ ToolForm::ToolForm(QWidget *adsorbWidget, AdsorbPositions adsorbPos) : MagneticW
 {
     ui->setupUi(this);
     setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
+    // 圆角悬浮工具条：透明背景 + QSS 绘制 #ToolForm 卡片
+    setAttribute(Qt::WA_TranslucentBackground, true);
+    setAttribute(Qt::WA_StyledBackground, true);
     //setWindowFlags(windowFlags() & ~Qt::WindowMinMaxButtonsHint);
 
     updateGroupControl();
@@ -58,13 +64,22 @@ void ToolForm::initStyle()
 
 void ToolForm::updateGroupControl()
 {
-    if (m_isHost) {
-        ui->groupControlBtn->setStyleSheet("color: red");
-    } else {
-        ui->groupControlBtn->setStyleSheet("color: green");
-    }
+    // 颜色由主题 QSS 按 host 属性控制，切换明暗主题时自动适配
+    ui->groupControlBtn->setProperty("host", m_isHost);
+    ui->groupControlBtn->style()->unpolish(ui->groupControlBtn);
+    ui->groupControlBtn->style()->polish(ui->groupControlBtn);
 
     GroupController::instance().updateDeviceState(m_serial);
+}
+
+void ToolForm::paintEvent(QPaintEvent *event)
+{
+    Q_UNUSED(event)
+    QStyleOption opt;
+    opt.init(this);
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    style()->drawPrimitive(QStyle::PE_Widget, &opt, &p, this);
 }
 
 void ToolForm::mousePressEvent(QMouseEvent *event)

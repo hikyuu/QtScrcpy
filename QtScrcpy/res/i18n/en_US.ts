@@ -31,6 +31,10 @@
             <source>select path</source>
             <translation>select path</translation>
         </message>
+        <message>
+            <source>No recent addresses</source>
+            <translation>No recent addresses</translation>
+        </message>
     </context>
     <context>
         <name>QObject</name>
@@ -140,6 +144,26 @@
             <source>clear</source>
             <translation>clear</translation>
         </message>
+        <message>
+            <source>Double click to connect:</source>
+            <translation>Double click to connect:</translation>
+        </message>
+        <message>
+            <source>Screen mirroring console</source>
+            <translation>Screen mirroring console</translation>
+        </message>
+        <message>
+            <source>Recent connections</source>
+            <translation>Recent connections</translation>
+        </message>
+        <message>
+            <source>ADB console</source>
+            <translation>ADB console</translation>
+        </message>
+        <message>
+            <source>Light Mode</source>
+            <translation>Light Mode</translation>
+        </message>
     </context>
     <context>
         <name>SimpleModeWidget</name>
@@ -165,6 +189,10 @@
         <message>
             <source>auto update</source>
             <translation>auto update</translation>
+        </message>
+        <message>
+            <source>No devices yet. Connect with a cable, or use Wi-Fi.</source>
+            <translation>No devices yet. Connect with a cable, or use Wi-Fi.</translation>
         </message>
     </context>
     <context>

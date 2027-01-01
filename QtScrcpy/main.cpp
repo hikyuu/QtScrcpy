@@ -1,6 +1,8 @@
 ﻿#include <QApplication>
 #include <QDebug>
 #include <QFile>
+#include <QIcon>
+#include <QStyleFactory>
 #include <QSurfaceFormat>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -12,6 +14,7 @@
 #include "mousetap/mousetap.h"
 #include "cli/clidef.h"
 #include "cli/logbus.h"
+#include "ui/theme.h"
 
 static Dialog *g_mainDlg = Q_NULLPTR;
 static QtMessageHandler g_oldMessageHandler = Q_NULLPTR;
@@ -80,6 +83,7 @@ int main(int argc, char *argv[])
 
     g_oldMessageHandler = qInstallMessageHandler(myMessageOutput);
     QApplication a(argc, argv);
+    a.setWindowIcon(QIcon(":/image/tray/logo.png"));
 
     // 日志落盘（需要在 QApplication 之后，applicationDirPath() 才可用）
     const QString logFilePath = LogBus::instance().openLogFile();
@@ -101,15 +105,9 @@ int main(int argc, char *argv[])
     MouseTap::getInstance()->initMouseEventTap();
 #endif
 
-    // load style sheet
-    QFile file(":/qss/psblack.css");
-    if (file.open(QFile::ReadOnly)) {
-        QString qss = QLatin1String(file.readAll());
-        QString paletteColor = qss.mid(20, 7);
-        qApp->setPalette(QPalette(QColor(paletteColor)));
-        qApp->setStyleSheet(qss);
-        file.close();
-    }
+    // "Studio" 主题（dark / light）由 Theme 模块统一设置调色板与样式表
+    qApp->setStyle(QStyleFactory::create("Fusion"));
+    Theme::apply(Config::getInstance().getTheme());
 
     qsc::AdbProcess::setAdbPath(Config::getInstance().getAdbPath());
 

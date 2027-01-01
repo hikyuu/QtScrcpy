@@ -31,6 +31,10 @@
             <source>select path</source>
             <translation>选择路径</translation>
         </message>
+        <message>
+            <source>No recent addresses</source>
+            <translation>暂无历史地址</translation>
+        </message>
     </context>
     <context>
         <name>QObject</name>
@@ -140,6 +144,26 @@
             <source>clear</source>
             <translation>清理</translation>
         </message>
+        <message>
+            <source>Double click to connect:</source>
+            <translation>双击连接：</translation>
+        </message>
+        <message>
+            <source>Screen mirroring console</source>
+            <translation>投屏控制台</translation>
+        </message>
+        <message>
+            <source>Recent connections</source>
+            <translation>最近连接</translation>
+        </message>
+        <message>
+            <source>ADB console</source>
+            <translation>ADB 控制台</translation>
+        </message>
+        <message>
+            <source>Light Mode</source>
+            <translation>浅色模式</translation>
+        </message>
     </context>
     <context>
         <name>SimpleModeWidget</name>
@@ -165,6 +189,10 @@
         <message>
             <source>auto update</source>
             <translation>自动刷新</translation>
+        </message>
+        <message>
+            <source>No devices yet. Connect with a cable, or use Wi-Fi.</source>
+            <translation>还没有设备，插上数据线或用 Wi-Fi 连接吧。</translation>
         </message>
     </context>
     <context>

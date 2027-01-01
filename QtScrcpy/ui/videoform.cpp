@@ -92,14 +92,14 @@ void VideoForm::initUI()
     m_windowController->applyInitialRatio();
 
     m_fpsLabel = new QLabel(m_videoWidget);
+    m_fpsLabel->setObjectName(QStringLiteral("fpsLabel"));
     QFont ft;
-    ft.setPointSize(15);
-    ft.setWeight(QFont::Light);
-    ft.setBold(true);
+    ft.setPointSize(10);
+    ft.setWeight(QFont::DemiBold);
+    ft.setFamily("Consolas");
     m_fpsLabel->setFont(ft);
-    m_fpsLabel->move(5, 15);
-    m_fpsLabel->setMinimumWidth(100);
-    m_fpsLabel->setStyleSheet(R"(QLabel {color: #00FF00;})");
+    m_fpsLabel->move(12, 12);
+    m_fpsLabel->setMinimumWidth(0);
 
     setMouseTracking(true);
     m_videoWidget->setMouseTracking(true);

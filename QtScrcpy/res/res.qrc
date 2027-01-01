@@ -3,25 +3,38 @@
         <file>font/fontawesome-webfont.ttf</file>
         <file>image/videoform/phone-h.png</file>
         <file>image/videoform/phone-v.png</file>
-        <file>qss/psblack.css</file>
-        <file>qss/psblack/add_bottom.png</file>
-        <file>qss/psblack/add_left.png</file>
-        <file>qss/psblack/add_right.png</file>
-        <file>qss/psblack/add_top.png</file>
-        <file>qss/psblack/branch_close.png</file>
-        <file>qss/psblack/branch_open.png</file>
-        <file>qss/psblack/calendar_nextmonth.png</file>
-        <file>qss/psblack/calendar_prevmonth.png</file>
-        <file>qss/psblack/checkbox_checked.png</file>
-        <file>qss/psblack/checkbox_checked_disable.png</file>
-        <file>qss/psblack/checkbox_parcial.png</file>
-        <file>qss/psblack/checkbox_parcial_disable.png</file>
-        <file>qss/psblack/checkbox_unchecked.png</file>
-        <file>qss/psblack/checkbox_unchecked_disable.png</file>
-        <file>qss/psblack/radiobutton_checked.png</file>
-        <file>qss/psblack/radiobutton_checked_disable.png</file>
-        <file>qss/psblack/radiobutton_unchecked.png</file>
-        <file>qss/psblack/radiobutton_unchecked_disable.png</file>
+        <file>qss/studio.css</file>
+        <file>qss/studio-light.css</file>
+        <file>qss/studio/arrow_down.png</file>
+        <file>qss/studio/arrow_down_disabled.png</file>
+        <file>qss/studio/arrow_up.png</file>
+        <file>qss/studio/checkbox_checked.png</file>
+        <file>qss/studio/checkbox_checked_disabled.png</file>
+        <file>qss/studio/checkbox_partial.png</file>
+        <file>qss/studio/checkbox_partial_disabled.png</file>
+        <file>qss/studio/checkbox_unchecked.png</file>
+        <file>qss/studio/checkbox_unchecked_disabled.png</file>
+        <file>qss/studio/radio_checked.png</file>
+        <file>qss/studio/radio_checked_disabled.png</file>
+        <file>qss/studio/radio_unchecked.png</file>
+        <file>qss/studio/radio_unchecked_disabled.png</file>
+        <file>qss/studio/switch_off.png</file>
+        <file>qss/studio/switch_on.png</file>
+        <file>qss/studio-light/arrow_down.png</file>
+        <file>qss/studio-light/arrow_down_disabled.png</file>
+        <file>qss/studio-light/arrow_up.png</file>
+        <file>qss/studio-light/checkbox_checked.png</file>
+        <file>qss/studio-light/checkbox_checked_disabled.png</file>
+        <file>qss/studio-light/checkbox_partial.png</file>
+        <file>qss/studio-light/checkbox_partial_disabled.png</file>
+        <file>qss/studio-light/checkbox_unchecked.png</file>
+        <file>qss/studio-light/checkbox_unchecked_disabled.png</file>
+        <file>qss/studio-light/radio_checked.png</file>
+        <file>qss/studio-light/radio_checked_disabled.png</file>
+        <file>qss/studio-light/radio_unchecked.png</file>
+        <file>qss/studio-light/radio_unchecked_disabled.png</file>
+        <file>qss/studio-light/switch_off.png</file>
+        <file>qss/studio-light/switch_on.png</file>
         <file>i18n/en_US.qm</file>
         <file>i18n/zh_CN.qm</file>
         <file>image/tray/logo.png</file>

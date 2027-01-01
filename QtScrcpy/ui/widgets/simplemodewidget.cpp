@@ -1,6 +1,7 @@
 #include "simplemodewidget.h"
 #include "ui_simplemodewidget.h"
 
+#include <QColor>
 #include <QListWidgetItem>
 
 SimpleModeWidget::SimpleModeWidget(QWidget *parent)
@@ -33,6 +34,14 @@ void SimpleModeWidget::setAutoUpdateChecked(bool checked)
 void SimpleModeWidget::setPhoneList(const QStringList &displayTexts)
 {
     ui->connectedPhoneList->clear();
+    if (displayTexts.isEmpty()) {
+        auto *placeholder = new QListWidgetItem(tr("No devices yet. Connect with a cable, or use Wi-Fi."),
+                                                ui->connectedPhoneList);
+        placeholder->setFlags(Qt::NoItemFlags);
+        placeholder->setForeground(QColor("#5E6F75"));
+        placeholder->setTextAlignment(Qt::AlignCenter);
+        return;
+    }
     ui->connectedPhoneList->addItems(displayTexts);
 }
 

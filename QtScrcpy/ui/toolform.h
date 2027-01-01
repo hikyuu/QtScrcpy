@@ -35,6 +35,7 @@ protected:
     void mousePressEvent(QMouseEvent *event);
     void mouseReleaseEvent(QMouseEvent *event);
     void mouseMoveEvent(QMouseEvent *event);
+    void paintEvent(QPaintEvent *event);
 
     void showEvent(QShowEvent *event);
     void hideEvent(QHideEvent *event);

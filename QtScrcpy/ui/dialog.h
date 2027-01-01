@@ -71,6 +71,7 @@ private slots:
     void on_historyAddressList_itemDoubleClicked(QListWidgetItem *item);
     void on_updateNameBtn_clicked();
     void on_useSingleModeCheck_clicked();
+    void on_lightThemeCheck_toggled(bool checked);
     void on_serialBox_currentIndexChanged(const QString &arg1);
 
     void on_startAudioBtn_clicked();

@@ -14,6 +14,7 @@
 #include "keymapdocument.h"
 #include "keymapeditorhit.h"
 #include "keymapeditorsession.h"
+#include "keymapoverlaycolors.h"
 #include "keymaprenderer.h"
 
 namespace {
@@ -161,30 +162,31 @@ void KeyMapEditorCanvas::paintEvent(QPaintEvent *event)
     }
     const KeyMapDocument &doc = m_session->doc();
     const KeyMap::ParseResult &parseResult = m_session->parseResult();
-    painter.fillRect(m_videoRect, QColor(0, 0, 0, 55));
+    painter.fillRect(m_videoRect, KeyMapOverlayColors::ink(70));
 
     painter.save();
     painter.setClipRect(m_videoRect);
     painter.translate(m_videoRect.topLeft());
     const QSize videoSize = m_videoRect.size();
+    const KeyMapRenderer::RenderOptions renderOptions{ true };
     if (m_dragPreviewActive) {
         // 拖拽中：其余节点用不含选中节点的底图，选中节点用原地更新位置的预览层，
         // 避免每次鼠标移动都整份 parse + 写日志，保证绘制与选中圈同步刷新
         if (m_dragBaseResult.ok) {
-            KeyMapRenderer::paint(painter, videoSize, m_dragBaseResult.keyMap);
+            KeyMapRenderer::paint(painter, videoSize, m_dragBaseResult.keyMap, renderOptions);
         }
         if (m_dragNode >= 0 && m_dragNodeResult.ok) {
-            KeyMapRenderer::paint(painter, videoSize, m_dragNodeResult.keyMap);
+            KeyMapRenderer::paint(painter, videoSize, m_dragNodeResult.keyMap, renderOptions);
         }
         if (m_dragNode == -1) {
             QPointF pos;
             if (KeyMapEditorHandles::position(doc, -1, m_dragField, -1, &pos)) {
                 const QPointF center(pos.x() * videoSize.width(), pos.y() * videoSize.height());
                 const int radius = qMax(6, qRound(0.018 * qMin(videoSize.width(), videoSize.height())));
-                painter.setPen(QPen(QColor(80, 180, 255, 255), 2));
-                painter.setBrush(QBrush(QColor(0, 0, 0, 100)));
+                painter.setPen(QPen(KeyMapOverlayColors::steel(255), 2));
+                painter.setBrush(QBrush(KeyMapOverlayColors::ink(150)));
                 painter.drawEllipse(center, radius, radius);
-                painter.setPen(QPen(QColor(80, 180, 255, 230)));
+                painter.setPen(QPen(KeyMapOverlayColors::steel(235)));
                 painter.setBrush(Qt::NoBrush);
                 painter.drawText(QRect(qRound(center.x()) - 60, qRound(center.y()) + radius + 2, 120, 20),
                                  Qt::AlignCenter, QStringLiteral("视角起点"));
@@ -193,9 +195,9 @@ void KeyMapEditorCanvas::paintEvent(QPaintEvent *event)
     } else if (parseResult.ok) {
         const KeyMap::KeyMapNode *topNode = selectedTopNode();
         if (topNode) {
-            KeyMapRenderer::paintWithTopNode(painter, videoSize, parseResult.keyMap, topNode);
+            KeyMapRenderer::paintWithTopNode(painter, videoSize, parseResult.keyMap, topNode, renderOptions);
         } else {
-            KeyMapRenderer::paint(painter, videoSize, parseResult.keyMap);
+            KeyMapRenderer::paint(painter, videoSize, parseResult.keyMap, renderOptions);
         }
     }
     painter.restore();
@@ -211,8 +213,8 @@ void KeyMapEditorCanvas::paintEvent(QPaintEvent *event)
             const QPointF p = m_videoRect.topLeft()
                               + QPointF(h.pos.x() * m_videoRect.width(), h.pos.y() * m_videoRect.height());
             const double radius = KeyMapEditorHandles::radiusPx(doc, h, currentVideoSize) + 1.0;
-            painter.setPen(QPen(QColor(255, 214, 10, 255), 3));
-            painter.setBrush(QBrush(QColor(255, 214, 10, 36)));
+            painter.setPen(QPen(KeyMapOverlayColors::selection(255), 3));
+            painter.setBrush(QBrush(KeyMapOverlayColors::selection(40)));
             painter.drawEllipse(p, radius, radius);
         }
     }
@@ -226,15 +228,15 @@ void KeyMapEditorCanvas::paintEvent(QPaintEvent *event)
         const double hoverRadius = KeyMapEditorHandles::radiusPx(doc, m_hoverHandle, m_videoRect.size()) + 2.0;
         painter.save();
         painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(QColor(120, 220, 255, 220), 2));
+        painter.setPen(QPen(KeyMapOverlayColors::hover(230), 2));
         painter.setBrush(Qt::NoBrush);
         painter.drawEllipse(hoverPoint, hoverRadius, hoverRadius);
         if (m_hoverCount > 1) {
             const QPointF badgeCenter(hoverPoint.x() + hoverRadius * 0.72, hoverPoint.y() - hoverRadius * 0.72);
-            painter.setPen(QPen(QColor(40, 40, 40, 255), 1));
-            painter.setBrush(QBrush(QColor(255, 214, 10, 235)));
+            painter.setPen(QPen(KeyMapOverlayColors::ink(255), 1));
+            painter.setBrush(QBrush(KeyMapOverlayColors::selection(245)));
             painter.drawEllipse(badgeCenter, 11, 11);
-            painter.setPen(QPen(QColor(20, 20, 20, 255)));
+            painter.setPen(QPen(KeyMapOverlayColors::ink(255)));
             painter.drawText(QRect(qRound(badgeCenter.x()) - 11, qRound(badgeCenter.y()) - 11, 22, 22),
                              Qt::AlignCenter, QString::number(m_hoverCount));
         }
@@ -243,18 +245,21 @@ void KeyMapEditorCanvas::paintEvent(QPaintEvent *event)
 
     // 顶部提示
     painter.save();
-    painter.setPen(QPen(QColor(255, 255, 255, 230)));
-    painter.setBrush(QBrush(QColor(0, 0, 0, 150)));
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(KeyMapOverlayColors::brass(100), 1));
+    painter.setBrush(QBrush(KeyMapOverlayColors::ink(205)));
     const QRect hintRect(m_videoRect.left() + 8, m_videoRect.top() + 8, 460, 26);
-    painter.drawRect(hintRect);
-    painter.drawText(hintRect.adjusted(6, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft,
+    painter.drawRoundedRect(hintRect, 6, 6);
+    painter.setPen(QPen(KeyMapOverlayColors::text(240)));
+    painter.drawText(hintRect.adjusted(10, 0, -10, 0), Qt::AlignVCenter | Qt::AlignLeft,
                      QStringLiteral("编辑模式：点击或拖动按键区域调整位置，右侧面板绑定按键与参数"));
     if (m_hasHover && m_hoverCount > 1) {
         const QRect overlapRect(hintRect.left(), hintRect.bottom() + 4, 360, 26);
-        painter.setPen(QPen(QColor(255, 214, 10, 230)));
-        painter.setBrush(QBrush(QColor(0, 0, 0, 170)));
-        painter.drawRect(overlapRect);
-        painter.drawText(overlapRect.adjusted(6, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft,
+        painter.setPen(QPen(KeyMapOverlayColors::brass(190), 1));
+        painter.setBrush(QBrush(KeyMapOverlayColors::ink(225)));
+        painter.drawRoundedRect(overlapRect, 6, 6);
+        painter.setPen(QPen(KeyMapOverlayColors::text(240)));
+        painter.drawText(overlapRect.adjusted(10, 0, -10, 0), Qt::AlignVCenter | Qt::AlignLeft,
                          QStringLiteral("此处有 %1 个重叠按键，再次点击或 Alt+点击切换").arg(m_hoverCount));
     }
     painter.restore();

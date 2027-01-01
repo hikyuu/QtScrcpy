@@ -53,6 +53,9 @@ public:
     UserBootConfig getUserBootConfig();
     void setTrayMessageShown(bool shown);
     bool getTrayMessageShown();
+    // UI 主题："dark"（默认）/ "light"
+    QString getTheme();
+    void setTheme(const QString &theme);
 
     // user data:device
     void setNickName(const QString &serial, const QString &name);

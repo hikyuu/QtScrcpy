@@ -6,6 +6,7 @@
 
 #include "keymap.h"
 #include "keymapdocument.h"
+#include "keymaprenderer.h"
 
 namespace {
 
@@ -175,8 +176,8 @@ double radiusPx(const KeyMapDocument &doc, const KeyMapEditorHandle &handle, con
     } else if (type == QStringLiteral("KMT_MOBA_ATTACK")) {
         radius = 0.015 * maxSide;
     } else if (type == QStringLiteral("KMT_ROTARY_TABLE")) {
-        const double normRadius = node.value(QStringLiteral("radius")).toDouble(0.005);
-        radius = (normRadius > 0.0 ? normRadius : 0.005) * maxSide;
+        radius = KeyMapRenderer::rotaryTableRadiusPx(node.value(QStringLiteral("radius")).toDouble(0.005),
+                                                     videoSize);
     }
     return qMax<double>(14.0, qRound(radius));
 }

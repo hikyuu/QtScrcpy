@@ -1,9 +1,12 @@
-﻿#include <QDebug>
+﻿#include <QColor>
+#include <QCoreApplication>
+#include <QDebug>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QSignalBlocker>
 #include <QTimer>
 
@@ -14,6 +17,7 @@
 #include "connectparams.h"
 #include "devicelistmodel.h"
 #include "scriptpanel.h"
+#include "theme.h"
 #include "videoform.h"
 #include "windowgeometry.h"
 #include "keymap.h"
@@ -123,6 +127,12 @@ Dialog::Dialog(QWidget *parent)
     for (auto &item : History::getInstance().getHistories()) {
         ui->historyAddressList->addItem(item.ip + ":" + QString::number(item.port));
     }
+    if (ui->historyAddressList->count() == 0) {
+        auto *placeholder = new QListWidgetItem(tr("No recent addresses"), ui->historyAddressList);
+        placeholder->setFlags(Qt::NoItemFlags);
+        placeholder->setForeground(QColor("#5E6F75"));
+        placeholder->setTextAlignment(Qt::AlignCenter);
+    }
 
     on_useSingleModeCheck_clicked();
 
@@ -207,9 +217,29 @@ void Dialog::initUI()
 
     setWindowTitle(Config::getInstance().getTitle());
 
+    // 品牌标识与版本号（版本信息放在徽标 tooltip 中）
+    ui->brandBadge->setToolTip(QStringLiteral("QtScrcpy %1").arg(QCoreApplication::applicationVersion()));
+
+    // 主题开关：回填当前主题（不触发二次应用）
+    {
+        const QSignalBlocker blocker(ui->lightThemeCheck);
+        ui->lightThemeCheck->setChecked(Config::getInstance().getTheme() == QLatin1String("light"));
+    }
+
+    // 左侧连接区 : 右侧配置/终端区 = 5 : 6
+    if (ui->contentLayout) {
+        ui->contentLayout->setStretch(0, 5);
+        ui->contentLayout->setStretch(1, 6);
+    }
+
+    // 回车直接执行 adb 命令
+    connect(ui->adbCommandEdt, &QLineEdit::returnPressed, this, &Dialog::on_adbCommandBtn_clicked);
+
 #ifdef Q_OS_WIN32
-    WinUtils::setDarkBorderToWindow((HWND)this->winId(), true);
+    // 预创建原生窗口句柄，使标题栏在首帧显示前就套用当前主题配色
+    winId();
 #endif
+    Theme::applyTitleBar(this);
 }
 
 UserBootConfig Dialog::bootConfigFromUi()
@@ -581,7 +611,11 @@ void Dialog::onPhoneActivated(int row)
 void Dialog::on_historyAddressList_itemDoubleClicked(QListWidgetItem *item)
 {
     int row = ui->historyAddressList->row(item);  // 获取行下标
-    History::Address address = History::getInstance().getHistories()[row];
+    const auto &histories = History::getInstance().getHistories();
+    if (row < 0 || row >= histories.size()) {
+        return;
+    }
+    History::Address address = histories[row];
     ui->wirelessGroupBox->setIp(address.ip);
     ui->wirelessGroupBox->setPort(QString::number(address.port));
     on_wirelessConnectBtn_clicked();
@@ -608,13 +642,20 @@ void Dialog::on_updateNameBtn_clicked()
 
 void Dialog::on_useSingleModeCheck_clicked()
 {
-    if (ui->useSingleModeCheck->isChecked()) {
-        ui->rightWidget->hide();
-    } else {
-        ui->rightWidget->show();
-    }
+    const bool simple = ui->useSingleModeCheck->isChecked();
+    // 精简模式：左侧仅保留一键连接面板；右侧保留终端，隐藏启动配置
+    ui->simpleGroupBox->setVisible(simple);
+    ui->usbGroupBox->setVisible(!simple);
+    ui->wirelessGroupBox->setVisible(!simple);
+    ui->historyGroupBox->setVisible(!simple);
+    ui->configGroupBox->setVisible(!simple);
+}
 
-    adjustSize();
+void Dialog::on_lightThemeCheck_toggled(bool checked)
+{
+    const QString themeName = checked ? QStringLiteral("light") : QStringLiteral("dark");
+    Config::getInstance().setTheme(themeName);
+    Theme::apply(themeName);
 }
 
 void Dialog::on_serialBox_currentIndexChanged(const QString &arg1)

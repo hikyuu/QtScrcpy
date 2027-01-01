@@ -135,6 +135,7 @@ set(QC_UI_SOURCES
     ui/maskwidget.cpp
     ui/keymaprenderer.h
     ui/keymaprenderer.cpp
+    ui/keymapoverlaycolors.h
     ui/keymapdocument.h
     ui/keymapdocument.cpp
     ui/keycapturebutton.h
@@ -183,6 +184,8 @@ set(QC_UI_SOURCES
     ui/widgets/wirelesswidget.h
     ui/widgets/wirelesswidget.cpp
     ui/widgets/wirelesswidget.ui
+    ui/theme.h
+    ui/theme.cpp
     ui/dialog.cpp
     ui/dialog.h
     ui/dialog.ui

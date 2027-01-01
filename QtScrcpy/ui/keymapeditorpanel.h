@@ -44,10 +44,12 @@ private:
     QWidget *m_body = nullptr;
     QLabel *m_titleLabel = nullptr;
     QPushButton *m_collapseBtn = nullptr;
+    QLabel *m_countLabel = nullptr;
     QListWidget *m_nodeList = nullptr;
     QComboBox *m_addType = nullptr;
     QPushButton *m_addBtn = nullptr;
     QPushButton *m_deleteBtn = nullptr;
+    QLabel *m_inspectorTitle = nullptr;
     std::unique_ptr<KeyMapEditorForm> m_form;
     QLabel *m_statusLabel = nullptr;
     QPushButton *m_undoBtn = nullptr;

@@ -96,6 +96,9 @@
 #define COMMON_TRAY_MESSAGE_SHOWN_KEY "TrayMessageShown"
 #define COMMON_TRAY_MESSAGE_SHOWN_DEF false
 
+#define COMMON_THEME_KEY "Theme"
+#define COMMON_THEME_DEF "dark"
+
 // device config
 #define SERIAL_WINDOW_RECT_KEY_X "WindowRectX"
 #define SERIAL_WINDOW_RECT_KEY_Y "WindowRectY"
@@ -205,6 +208,25 @@ bool Config::getTrayMessageShown()
     shown = m_userData->value(COMMON_TRAY_MESSAGE_SHOWN_KEY, COMMON_TRAY_MESSAGE_SHOWN_DEF).toBool();
     m_userData->endGroup();
     return shown;
+}
+
+QString Config::getTheme()
+{
+    m_userData->beginGroup(GROUP_COMMON);
+    const QString theme = m_userData->value(COMMON_THEME_KEY, COMMON_THEME_DEF).toString();
+    m_userData->endGroup();
+    return theme.compare(QLatin1String("light"), Qt::CaseInsensitive) == 0 ? QStringLiteral("light")
+                                                                           : QStringLiteral("dark");
+}
+
+void Config::setTheme(const QString &theme)
+{
+    m_userData->beginGroup(GROUP_COMMON);
+    m_userData->setValue(COMMON_THEME_KEY, theme.compare(QLatin1String("light"), Qt::CaseInsensitive) == 0
+                                               ? QStringLiteral("light")
+                                               : QStringLiteral("dark"));
+    m_userData->endGroup();
+    m_userData->sync();
 }
 
 void Config::setRect(const QString &serial, const QRect &rc)
